@@ -6,9 +6,11 @@ Legenda: **utilizzabile con avvisi** = licenza identificata, restano da preparar
 
 ## Rilievi che bloccano un pacchetto riproducibile
 
+- **Risolto in questa variante:** launcher, pesi di scontorno/ingrandimento, cache, preset e configurazioni non usano più per default le cartelle della copia sorella o il percorso `E:/ScontornoStudio-AI`; la configurazione viene migrata una volta nell'area dati per utente. Restano da verificare la migrazione su un profilo Windows pulito e i percorsi effettivi dopo l'installazione.
 - requirements-lock.txt non è un lock completo: mancano dipendenze dirette dichiarate, fra cui imageio-ffmpeg, OpenCV, PyPatchMatch, spandrel, torch e torchvision, e parte dei rispettivi requisiti transitivi. Il lock non descrive neppure l’indice CPU/GPU usato per PyTorch. Non è sufficiente per ricreare l’ambiente dell’app su un altro PC.
-- Avvia.cmd reindirizza i modelli alla cartella sorella ../ScontornoStudio/models; VARIANTE.md dice che il virtualenv legge i pacchetti dell’app originale tramite un file .pth. La variante quindi dipende dall’installazione di sviluppo e non è autosufficiente.
-- generation.py e structural_edit_backend.py usano percorsi fissi E:/ScontornoStudio-AI. Il catalogo generazione e il motore di modifica guidata non sono configurabili in modo portabile dalla release.
+- La variante non è ancora autosufficiente: `Avvia.cmd` cerca l'ambiente isolato `.venv` dentro la cartella release, che al momento non è incluso; inoltre `requirements-lock.txt` non consente una ricreazione riproducibile. Servono un runtime di release verificato e un ambiente isolato.
+- Il motore InSPyReNet scarica ancora il modello al primo uso. Questo va sostituito con una procedura esplicita dal gestore componenti prima della release, per evitare download impliciti e mostrare licenza, avanzamento ed esito.
+- Il generatore e la modifica guidata accettano percorsi configurabili e l'area dati utente, ma il rilevamento, l'installazione e la verifica dei motori/modelli non sono ancora gestiti da un catalogo in-app.
 - Nell’ambiente sorgente è presente imageio-ffmpeg 0.6.0, il cui eseguibile Windows FFmpeg riporta --enable-gpl e --enable-version3. Il wrapper Python è BSD-2-Clause, ma quel binario FFmpeg è GPL: non inserirlo nell’installer senza scegliere una build compatibile e soddisfare gli obblighi della licenza (incluse le sorgenti corrispondenti e gli avvisi richiesti), oppure sostituirlo con una build LGPL adeguatamente verificata.
 - La licenza MIT corrente limita esplicitamente il proprio ambito a app.py, engine.py e documentazione/launcher originali. Va risolto l’ambito del codice completo prima di dichiarare che l’intero repository è MIT.
 - Gli asset in esempio/ sono esempi del progetto rembg, ma i diritti di redistribuzione delle immagini non sono stati accertati. La cartella è esclusa dal versionamento finché l’origine e la licenza di ciascuna immagine non sono registrate.
@@ -58,7 +60,7 @@ Il codice seleziona Real-ESRGAN, Real-CUGAN e modelli caricati tramite Spandrel.
 
 ## Generazione e modifica guidata con IA
 
-Queste funzioni sono presenti nel codice della variante e nella guida: generatore locale e modifica strutturale sono raggiungibili dal menu Immagine. Tuttavia i file del motore/modelli non risultano installati nella cartella release e il codice cerca ancora percorsi fissi su E:. Quindi non sono funzioni distribuibili “pronte all’uso” nello stato corrente.
+Queste funzioni sono presenti nel codice della variante e nella guida: generatore locale e modifica strutturale sono raggiungibili dal menu Immagine. I file dei motori/modelli non risultano installati nella cartella release; i percorsi ora sono configurabili o collocati nell'area dati utente, ma manca ancora il gestore in-app per rilevarli e installarli esplicitamente. Non sono quindi funzioni “pronte all’uso” in una distribuzione pulita.
 
 | Profilo/componente | Condizioni rilevate | Esito release |
 |---|---|---|

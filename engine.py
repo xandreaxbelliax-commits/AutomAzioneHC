@@ -3,14 +3,15 @@ import os
 import hashlib
 import urllib.request
 from pathlib import Path
+from app_paths import cache_dir, model_dir
 import numpy as np
 from PIL import Image, ImageOps, ImageFilter, ImageChops
 
 ROOT = Path(__file__).resolve().parent
-MODELS_ROOT = Path(os.environ.get('SCONTORNO_MODELS_DIR', ROOT / 'models'))
+MODELS_ROOT = model_dir()
 os.environ['U2NET_HOME'] = str(MODELS_ROOT)
 os.environ['REMBG_HOME'] = str(MODELS_ROOT)
-os.environ.setdefault('NUMBA_CACHE_DIR', str(ROOT / 'cache'))
+os.environ.setdefault('NUMBA_CACHE_DIR', str(cache_dir() / 'numba'))
 os.environ.setdefault('OMP_NUM_THREADS', '4')
 
 MODELS = {
@@ -30,14 +31,10 @@ INSPYRENET_SIZE = 395399874
 
 def _inspyrenet_model_path():
     path = MODELS_ROOT / 'inspyrenet' / 'inspyrenet_base.onnx'
-    if MODELS_ROOT == ROOT / 'models':path.parent.mkdir(parents=True, exist_ok=True)
+    path.parent.mkdir(parents=True, exist_ok=True)
     if path.exists() and path.stat().st_size != INSPYRENET_SIZE:
-        if MODELS_ROOT != ROOT / 'models':
-            raise RuntimeError('Il modello InSPyReNet condiviso è incompleto; il file originale è stato conservato.')
         path.unlink()
     if not path.exists():
-        if MODELS_ROOT != ROOT / 'models':
-            raise RuntimeError('Modello InSPyReNet assente nella cartella modelli condivisa; il download automatico è disattivato per proteggerla.')
         temporary = path.with_suffix('.onnx.part')
         try:
             with urllib.request.urlopen(INSPYRENET_URL, timeout=60) as response, temporary.open('wb') as target:
@@ -53,8 +50,6 @@ def _inspyrenet_model_path():
     with path.open('rb') as source:
         digest = hashlib.file_digest(source, 'sha256').hexdigest()
     if digest != INSPYRENET_SHA256:
-        if MODELS_ROOT != ROOT / 'models':
-            raise RuntimeError('Il modello InSPyReNet condiviso non supera il controllo d’integrità; il file originale è stato conservato.')
         path.unlink(missing_ok=True)
         raise RuntimeError('Il file InSPyReNet non supera il controllo d’integrità; è stato rimosso. Riprova il download.')
     return path

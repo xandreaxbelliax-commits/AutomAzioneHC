@@ -249,11 +249,14 @@ se i componenti locali mancano, il pannello indica cosa configurare.
 
 Motore e modelli possono stare su E:, su un altro disco o su un disco esterno.
 Selezionali con **Sfoglia**: non vengono copiati nella cartella del progetto.
-I percorsi sono salvati per profilo in `generation_config.json`, escluso da Git;
-il file può contenere percorsi diversi sui vari computer.
-Se esiste `E:/ScontornoStudio-AI/profiles.json`, il menu legge i profili e i
-percorsi installati da quel catalogo, senza avviare download. Mostra se i file
-sono incompleti o verificati ma non ancora provati sul motore.
+I percorsi sono salvati per profilo in
+`%LOCALAPPDATA%/AutomAzioneHC/config/generation_config.json`, fuori dal
+repository; il file può contenere percorsi diversi sui vari computer. Il
+catalogo dei profili si configura con `AUTOMAZIONEHC_AI_CATALOG` (è ancora
+accettata la variabile compatibile `SCONTORNO_AI_CATALOG`). In assenza di una
+variabile, l'app usa `%LOCALAPPDATA%/AutomAzioneHC/config/profiles.json`. Il
+menu legge i profili e i percorsi installati senza avviare download. Mostra se
+i file sono incompleti o verificati ma non ancora provati sul motore.
 I file del generatore e dei modelli non devono essere aggiunti al repository.
 Una copia del programma su un altro computer resta utilizzabile anche se questi
 percorsi non esistono; per generare dovrai configurare i percorsi di quel computer.

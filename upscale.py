@@ -6,8 +6,9 @@ import re
 import numpy as np
 from PIL import Image
 from image_limits import check_upscale_memory
+from app_paths import model_dir
 ROOT=Path(__file__).resolve().parent
-BASE=Path(os.environ.get('SCONTORNO_MODELS_DIR',ROOT/'models'))/'upscale'
+BASE=model_dir()/'upscale'
 MODELS={'Real-ESRGAN — generale':'realesrgan-x4plus','Real-ESRGAN — anime':'realesrgan-x4plus-anime','Real-ESRGAN — anime veloce':'realesr-animevideov3','SPAN — Nomos8k veloce':'SPAN.pth','HAT-S — qualità (lento)':'HAT-S_SRx4.pth'}
 MODELS.update({
     'Real-CUGAN Pro — illustrazioni':'cugan-pro',

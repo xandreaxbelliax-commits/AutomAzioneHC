@@ -8,8 +8,8 @@ I nuovi progetti vengono salvati in `.aahc`, estensione identificativa del forma
 
 - `AutomAzioneHC.cmd` avvia il programma con il nome corrente; `Avvia.cmd` resta disponibile come alias compatibile.
 - `Esempio.cmd` apre l'esempio incluso.
-- Configurazioni, preset, sessioni e cache vengono scritti qui, nella variante.
-- **Limitazione attuale:** `Avvia.cmd` reindirizza ancora i modelli a `../ScontornoStudio/models`; `generation.py` e `structural_edit_backend.py` hanno percorsi fissi `E:/ScontornoStudio-AI`. Questi riferimenti devono essere rimossi prima del rilascio. Vedi `THIRD_PARTY_COMPONENTS.md`.
+- Configurazioni, preset, sessioni, modelli e cache vengono scritti nell'area dati dell'utente (`%LOCALAPPDATA%/AutomAzioneHC` su Windows). Le variabili `AUTOMAZIONEHC_DATA_DIR` e `AUTOMAZIONEHC_MODELS_DIR` consentono di cambiare i percorsi.
+- Il catalogo AI può essere impostato con `AUTOMAZIONEHC_AI_CATALOG` o con la variabile compatibile `SCONTORNO_AI_CATALOG`. L'installazione guidata delle dipendenze e il blocco dei download impliciti all'uso restano da completare prima del rilascio. Vedi `THIRD_PARTY_COMPONENTS.md`.
 
 La copia corrente non contiene un ambiente Python autonomo e il lock delle dipendenze è incompleto. Lo script `Prepara GPU NVIDIA.cmd` è uno strumento di sviluppo e non va usato automaticamente dall’app o dall’installer. Il setup riproducibile e indipendente è ancora da realizzare.
 

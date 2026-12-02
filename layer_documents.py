@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess,sys,uuid
 import tkinter as tk
 from editor import Document,MAX_PIXELS
+from app_paths import cache_dir
 
 def document_from_layers(document,indices,masks):
     indices=sorted(set(indices))
@@ -56,7 +57,7 @@ class LayerDocumentsUI:
         except ValueError as error:self.status.set(str(error));return
         name=document.layer.name if len(document.layers)==1 else f'Livelli selezionati ({len(document.layers)})'
         if new_window:
-            folder=Path(__file__).resolve().parent/'cache'/'document_windows'/uuid.uuid4().hex
+            folder=cache_dir()/'document_windows'/uuid.uuid4().hex
             folder.mkdir(parents=True);path=folder/'Livelli selezionati.scontorno'
             executable=Path(sys.executable).with_name('pythonw.exe')
             if not executable.exists():executable=Path(sys.executable)

@@ -10,6 +10,7 @@ from dataclasses import replace
 from pathlib import Path
 from PIL import Image,ImageTk,ImageDraw,ImageOps
 ROOT=Path(__file__).resolve().parent
+from app_paths import cache_dir,user_config_path
 WINDOWS_APP_USER_MODEL_ID='AutomAzioneHC.Photoshop'
 if (ROOT/'tcl').exists():
     os.environ['TCL_LIBRARY']=str(ROOT/'tcl'/'tcl8.6')
@@ -220,7 +221,8 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         self.automation_cleanup_count=tk.StringVar(value='1');self.automation_cleanup_expand=tk.StringVar(value='0.6')
         self.automation_cleanup_flatten=tk.BooleanVar(value=False)
         try:
-            saved=json.loads((ROOT/'automation_config.json').read_text(encoding='utf-8'))
+            saved=json.loads(user_config_path('automation_config.json',
+                legacy_path=ROOT/'automation_config.json').read_text(encoding='utf-8'))
             self.automation_control.set(bool(saved.get('control',False)));self.independent_selection.set(bool(saved.get('independent_selection',True)));self.automation_export.set(bool(saved.get('export',False)));self.automation_crop.set(bool(saved.get('crop_content',False)))
             if saved.get('version',0)>=4:
                 self.automation_expand.set(str(saved.get('expand',.2)))
@@ -1208,7 +1210,7 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
     def save_tool_order(self):
         try:
             preferences=self.read_ui_preferences();preferences['tool_order']=list(self.tool_order)
-            _atomic_json(ROOT/'ui_preferences.json',preferences)
+            _atomic_json(user_config_path('ui_preferences.json',legacy_path=ROOT/'ui_preferences.json'),preferences)
         except (OSError,ValueError,TypeError) as error:
             self.status.set('Ordine strumenti non salvato: '+str(error))
 
@@ -1369,7 +1371,7 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         """Decode an image or project archive without blocking the Tk event loop."""
         if is_project_file(path):
             document,settings=Document.load(path)
-            session=load_session(path,ROOT/'cache'/'videos')
+            session=load_session(path,cache_dir()/'videos')
         else:
             document=Document.from_owned_image(load_image(path));settings={};session=None
         composite=document.composite_for_display()
@@ -3189,7 +3191,7 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         if path is None: path=filedialog.askopenfilename(title='Apri video',filetypes=[('Video','*.mp4 *.mov *.mkv *.avi *.webm *.m4v *.gif'),('Tutti','*.*')])
         if not path: return
         self.stash_video_frame();self.video_stop.clear()
-        return self.run_job(lambda:('video_import',extract_video(path,ROOT/'cache'/'videos',self.video_stop,lambda message:self.events.put(('progress',message)))), 'Lettura dei frame del video…')
+        return self.run_job(lambda:('video_import',extract_video(path,cache_dir()/'videos',self.video_stop,lambda message:self.events.put(('progress',message)))), 'Lettura dei frame del video…')
 
     def close_video_frame_prefetch(self,event):
         if event.widget is not self.root:return
@@ -3525,7 +3527,7 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
             if settings['export']:self.export_active_frames([index])
             else:self.status.set('Nessun passaggio attivo: il frame resta invariato.')
             return
-        destination=filedialog.askdirectory(title='Esporta il singolo frame') if settings['export'] else str(ROOT/'cache'/'video_work')
+        destination=filedialog.askdirectory(title='Esporta il singolo frame') if settings['export'] else str(cache_dir()/'video_work')
         if not destination:return
         self.stash_video_frame();self.video_stop.clear();info=dict(self.video_info);info.update(enabled=[index],deleted=[])
         sources=None
@@ -3566,7 +3568,7 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         self.video_resume=None
         if settings['control'] and settings['steps'].get('recognize',True):
             self.start_selection_review(settings,start,end,every);return
-        destination=filedialog.askdirectory(title='Cartella per i PNG trasparenti dei frame') if settings['export'] else str(ROOT/'cache'/'video_work')
+        destination=filedialog.askdirectory(title='Cartella per i PNG trasparenti dei frame') if settings['export'] else str(cache_dir()/'video_work')
         if not destination: return
         self.stash_video_frame();self.video_stop.clear();info=dict(self.video_info);info['enabled']=sorted(self.video_enabled);info['deleted']=sorted(self.video_deleted)
         if not any(index in self.video_enabled and index not in self.video_deleted for index in chosen_frames(info['count'],start,end,every)):
@@ -3581,7 +3583,7 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         if self.video_info is None:self.status.set('Apri prima il video a cui appartiene il lavoro.');return
         context=self.video_resume
         if context is None:
-            folder=filedialog.askdirectory(title='Scegli la cartella del lavoro interrotto (sequenza.json)',initialdir=str(ROOT/'cache'/'video_work'))
+            folder=filedialog.askdirectory(title='Scegli la cartella del lavoro interrotto (sequenza.json)',initialdir=str(cache_dir()/'video_work'))
             if not folder:return
             try:
                 folder=Path(folder);state=folder/'riprendi.json'
@@ -3697,7 +3699,7 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
             mask=self.selection_maps.get(f'video:{index}') if self.independent_selection.get() else self.doc.selection
             if mask is None: self.status.set(f'Manca la selezione del frame {index}.');return
             masks[index]=mask.copy()
-        destination=filedialog.askdirectory(title='Esporta frame dopo controllo e ritaglio') if settings['export'] else str(ROOT/'cache'/'video_work')
+        destination=filedialog.askdirectory(title='Esporta frame dopo controllo e ritaglio') if settings['export'] else str(cache_dir()/'video_work')
         if not destination: return
         info=dict(info);info['enabled']=indices;info['deleted']=[];self.video_stop.clear()
         sources=None
@@ -3726,7 +3728,8 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
     def save_automation_config(self):
         try:
             config=self.automation_parameters()
-            (ROOT/'automation_config.json').write_text(json.dumps(config,ensure_ascii=False,indent=2),encoding='utf-8')
+            user_config_path('automation_config.json',legacy_path=ROOT/'automation_config.json').write_text(
+                json.dumps(config,ensure_ascii=False,indent=2),encoding='utf-8')
             self.status.set('Configurazione automazione salvata per i prossimi avvii.')
         except Exception as error: self.status.set(str(error))
 
@@ -6158,7 +6161,7 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         self.chrome_layout_save_after=None
         try:
             data=self.read_ui_preferences();data['chrome_layout']=self.chrome_layout_snapshot()
-            _atomic_json(ROOT/'ui_preferences.json',data)
+            _atomic_json(user_config_path('ui_preferences.json',legacy_path=ROOT/'ui_preferences.json'),data)
         except (OSError,ValueError,TypeError,tk.TclError) as error:
             if hasattr(self,'status'):self.status.set('Layout delle barre non salvato: '+str(error))
 
@@ -6511,11 +6514,11 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         try:
             data=self.read_ui_preferences();data['panel_layout']=self.panel_layout_snapshot()
             data['chrome_layout']=self.chrome_layout_snapshot()
-            _atomic_json(ROOT/'ui_preferences.json',data)
+            _atomic_json(user_config_path('ui_preferences.json',legacy_path=ROOT/'ui_preferences.json'),data)
         except (OSError,ValueError,TypeError,tk.TclError) as error:self.status.set('Layout pannelli non salvato: '+str(error))
 
     def read_ui_preferences(self):
-        path=ROOT/'ui_preferences.json'
+        path=user_config_path('ui_preferences.json',legacy_path=ROOT/'ui_preferences.json')
         try:data=json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
         except (OSError,ValueError,TypeError):data={}
         return data if isinstance(data,dict) else {}
@@ -6560,7 +6563,7 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         workspaces[name]={'panels':self.panel_layout_snapshot(),'chrome':self.chrome_layout_snapshot(),
                           'tools':list(self.tool_order)};data['workspaces']=workspaces
         try:
-            _atomic_json(ROOT/'ui_preferences.json',data)
+            _atomic_json(user_config_path('ui_preferences.json',legacy_path=ROOT/'ui_preferences.json'),data)
             self.refresh_workspace_menu();self.status.set(f"Area di lavoro ‘{name}’ salvata.")
         except (OSError,ValueError,TypeError) as error:self.status.set('Area di lavoro non salvata: '+str(error))
 
@@ -6592,7 +6595,7 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         if not messagebox.askyesno('Elimina area di lavoro',f"Eliminare ‘{name}’?",parent=self.root):return
         del workspaces[name];data['workspaces']=workspaces
         try:
-            _atomic_json(ROOT/'ui_preferences.json',data)
+            _atomic_json(user_config_path('ui_preferences.json',legacy_path=ROOT/'ui_preferences.json'),data)
             self.refresh_workspace_menu();self.status.set(f"Area di lavoro ‘{name}’ eliminata.")
         except (OSError,ValueError,TypeError) as error:self.status.set('Area di lavoro non eliminata: '+str(error))
 

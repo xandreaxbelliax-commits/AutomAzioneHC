@@ -4,6 +4,7 @@ from pathlib import Path
 import json
 import tkinter as tk
 from tkinter import messagebox,ttk
+from app_paths import user_config_path
 
 from automation_presets import PresetStore
 from video_tools import _atomic_json
@@ -50,7 +51,8 @@ class BrushToolSettings:
     """Persist independent brush controls per painting tool."""
 
     def init_brush_tool_settings(self):
-        self.brush_tool_settings_path=Path(__file__).resolve().parent/'brush_tool_settings.json'
+        self.brush_tool_settings_path=user_config_path('brush_tool_settings.json',
+            legacy_path=Path(__file__).resolve().parent/'brush_tool_settings.json')
         try:
             saved=json.loads(self.brush_tool_settings_path.read_text(encoding='utf-8'))
             self.brush_tool_settings=validate_tool_brush_settings(saved)
@@ -124,7 +126,8 @@ class BrushPresetStore(PresetStore):
 
 class BrushPresetUI(BrushToolSettings):
     def build_brush_preset_controls(self,panel):
-        self.brush_preset_store=BrushPresetStore(Path(__file__).resolve().parent/'brush_presets.json')
+        self.brush_preset_store=BrushPresetStore(user_config_path('brush_presets.json',
+            legacy_path=Path(__file__).resolve().parent/'brush_presets.json'))
         error=None
         try:
             self.brush_presets=self.brush_preset_store.load()

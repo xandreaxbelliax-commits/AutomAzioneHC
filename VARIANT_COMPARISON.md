@@ -41,7 +41,7 @@ La presenza di un comando nella UI non dimostra che la funzione sia installabile
 
 ## Cosa manca rispetto all’obiettivo release
 
-1. Rimuovere dipendenze operative da ../ScontornoStudio, da E:/ScontornoStudio-AI e dagli ambienti Python condivisi.
+1. Verificare su un profilo Windows pulito la migrazione verso i percorsi per utente; rimuovere le dipendenze residue da ambienti Python condivisi e creare il runtime autonomo.
 2. Completare il lock e verificare una build Windows pulita.
 3. Implementare il catalogo in-app di runtime/modelli con stato, licenza, download esplicito, hash, progresso e recupero errori.
 4. Completare avvisi/licenze e verificare i file binari e i pesi reali, non soltanto il repository upstream.

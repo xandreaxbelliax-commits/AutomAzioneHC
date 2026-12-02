@@ -16,11 +16,12 @@ from pathlib import Path
 from typing import Any
 
 from PIL import Image
+from app_paths import cache_dir
 
 
 ROOT = Path(__file__).resolve().parent
 WORKSPACE = ROOT.parents[2]
-DEFAULT_FOLDER = ROOT / "cache" / "generated"
+DEFAULT_FOLDER = cache_dir() / "generated"
 SCHEMA_VERSION = 1
 REPLACE_ATTEMPTS = 8
 REPLACE_INITIAL_DELAY = 0.05

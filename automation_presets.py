@@ -4,6 +4,7 @@ from copy import deepcopy
 import json,math
 from tkinter import ttk,messagebox
 import tkinter as tk
+from app_paths import user_config_path
 from video_tools import _atomic_json
 
 STEP_KEYS=('recognize','invert_first','delete_first','select_layer','invert_second','expand_enabled','delete_second','repeat_cleanup')
@@ -62,14 +63,14 @@ class PresetStore:
 
 class PresetUI:
     def remember_selection_animation(self):
-        path=Path(__file__).resolve().parent/'ui_preferences.json'
+        path=user_config_path('ui_preferences.json',legacy_path=Path(__file__).resolve().parent/'ui_preferences.json')
         try:
             data=json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
             data['selection_animation']=bool(self.selection_animation.get());_atomic_json(path,data)
         except (OSError,ValueError,tk.TclError) as error:self.status.set('Impostazione animazione non salvata: '+str(error))
 
     def remember_brush_tip(self):
-        path=Path(__file__).resolve().parent/'ui_preferences.json'
+        path=user_config_path('ui_preferences.json',legacy_path=Path(__file__).resolve().parent/'ui_preferences.json')
         try:
             value=self.brush_tip.get()
             if value not in ('Rotonda','Quadrata','Diamante'):return
@@ -78,7 +79,7 @@ class PresetUI:
         except (OSError,ValueError,tk.TclError) as error:self.status.set('Forma punta non salvata: '+str(error))
 
     def remember_preferred_preset(self):
-        path=Path(__file__).resolve().parent/'ui_preferences.json'
+        path=user_config_path('ui_preferences.json',legacy_path=Path(__file__).resolve().parent/'ui_preferences.json')
         try:
             data=json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
             data['automation_preset']=self.preset_selected.get();data['automation_settings']=self.current_preset_settings()
@@ -86,7 +87,7 @@ class PresetUI:
         except (OSError,ValueError,tk.TclError) as error:self.status.set('Preset attivo, ma preferenza non salvata: '+str(error))
 
     def restore_preferred_preset(self):
-        path=Path(__file__).resolve().parent/'ui_preferences.json'
+        path=user_config_path('ui_preferences.json',legacy_path=Path(__file__).resolve().parent/'ui_preferences.json')
         try:
             data=json.loads(path.read_text(encoding='utf-8'));name=data.get('automation_preset')
             if 'selection_animation' in data:self.selection_animation.set(bool(data['selection_animation']))
@@ -98,7 +99,8 @@ class PresetUI:
         except (OSError,ValueError,KeyError,TypeError,tk.TclError):pass
 
     def build_preset_controls(self,panel):
-        self.preset_store=PresetStore(Path(__file__).resolve().parent/'automation_presets.json')
+        self.preset_store=PresetStore(user_config_path('automation_presets.json',
+            legacy_path=Path(__file__).resolve().parent/'automation_presets.json'))
         self.preset_error=None
         try:
             self.automation_presets=self.preset_store.load()

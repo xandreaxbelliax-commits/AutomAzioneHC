@@ -8,9 +8,10 @@ from pathlib import Path
 from PIL import Image, ImageOps
 
 import generation
+from app_paths import app_data_dir
 
 
-ENGINE_ROOT = Path("E:/ScontornoStudio-AI")
+ENGINE_ROOT = app_data_dir() / "ai"
 CONTROL_NET = ENGINE_ROOT / "live-edit/controlnet/control_v11p_sd15_canny_fp16.safetensors"
 LCM_LORA = ENGINE_ROOT / "live-edit/loras/lcm-sd15.safetensors"
 

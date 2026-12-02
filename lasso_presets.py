@@ -4,6 +4,7 @@ import math
 import tkinter as tk
 from tkinter import ttk,messagebox
 from automation_presets import PresetStore
+from app_paths import user_config_path
 
 FIELDS={
  'antialias':('selection_antialias',True,None,None),
@@ -37,7 +38,8 @@ class LassoPresetStore(PresetStore):
 
 class LassoPresetUI:
     def build_lasso_presets(self,panel):
-        self.lasso_preset_store=LassoPresetStore(Path(__file__).resolve().parent/'lasso_presets.json')
+        self.lasso_preset_store=LassoPresetStore(user_config_path('lasso_presets.json',
+            legacy_path=Path(__file__).resolve().parent/'lasso_presets.json'))
         error=None
         try:
             self.lasso_presets=self.lasso_preset_store.load()

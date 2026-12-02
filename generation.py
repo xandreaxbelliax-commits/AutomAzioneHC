@@ -13,10 +13,13 @@ import uuid
 from PIL import Image, ImageOps, ImageTk
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
+from app_paths import cache_dir, user_config_path
 
 ROOT = Path(__file__).resolve().parent
-CONFIG = ROOT / 'generation_config.json'
-CATALOG = Path(os.environ.get('SCONTORNO_AI_CATALOG', 'E:/ScontornoStudio-AI/profiles.json'))
+CONFIG = user_config_path('generation_config.json', legacy_path=ROOT / 'generation_config.json')
+CATALOG = Path(os.environ.get('AUTOMAZIONEHC_AI_CATALOG')
+               or os.environ.get('SCONTORNO_AI_CATALOG')
+               or user_config_path('profiles.json', legacy_path=ROOT / 'profiles.json'))
 
 PROFILES = {
     'SD 1.5': {'kind': 'sd', 'id': 'sd15', 'steps': '20', 'cfg': '7', 'multiple': 64,
@@ -215,7 +218,7 @@ def build_command(executable, model, prompt, negative, width, height, steps,
 
 
 def generate(settings, source, stop, progress):
-    folder = ROOT / 'cache' / 'generated'
+    folder = cache_dir() / 'generated'
     folder.mkdir(parents=True, exist_ok=True)
     output = folder / (time.strftime('%Y%m%d-%H%M%S-') + uuid.uuid4().hex[:8] + '.png')
     profile = settings.get('profile', 'SD 1.5')
@@ -572,7 +575,7 @@ class GenerationDialog:
             source = self.source.copy() if self.mode.get() == 'Trasforma immagine' and self.source is not None else None
             if self.mode.get() == 'Trasforma immagine' and source is None:
                 raise ValueError('Scegli un’immagine da trasformare oppure usa la composizione aperta.')
-            build_command(**settings, output=ROOT/'cache'/'validation.png', source='input.png' if source is not None else None)
+            build_command(**settings, output=cache_dir()/'validation.png', source='input.png' if source is not None else None)
             self.profile_configs[self.profile.get()] = {key: self.paths[key].get().strip() for key in PATH_KEYS}
             CONFIG.write_text(json.dumps({'selected_profile': self.profile.get(), 'profiles': self.profile_configs,
                                           'qwen_low_vram': self.low_vram.get()}, indent=2), encoding='utf-8')

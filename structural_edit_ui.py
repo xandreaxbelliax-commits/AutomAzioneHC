@@ -191,7 +191,7 @@ class StructuralEditDialog:
             if not path or not Path(path).is_file():
                 missing.append('LoRA LCM')
         if missing:
-            raise ValueError('Componenti locali mancanti: ' + ', '.join(missing) + '. Controlla E:/ScontornoStudio-AI o la configurazione del generatore. Nessun file viene scaricato automaticamente.')
+            raise ValueError('Componenti locali mancanti: ' + ', '.join(missing) + '. Controlla la configurazione del generatore. Nessun file viene scaricato automaticamente.')
 
     def start(self):
         if self.running:

@@ -68,5 +68,10 @@ def user_config_path(
     if not destination.exists() and legacy_path is not None:
         legacy = Path(legacy_path)
         if legacy.is_file():
-            shutil.copy2(legacy, destination)
+            temporary = destination.with_name(destination.name + ".migrating")
+            try:
+                shutil.copy2(legacy, temporary)
+                temporary.replace(destination)
+            finally:
+                temporary.unlink(missing_ok=True)
     return destination

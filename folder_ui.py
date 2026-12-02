@@ -8,6 +8,7 @@ from PIL import Image
 from video_tools import _atomic_png
 from editor import Document,Layer,MAX_PIXELS
 from engine import load_image
+from app_paths import cache_dir
 
 class FolderBatchUI:
     def build_folder_upscale_controls(self,panel):
@@ -192,7 +193,7 @@ class FolderBatchUI:
         try:settings=dict(self.automation_parameters(),upscale=self.folder_upscale_parameters(check_model=True))
         except (ValueError,tk.TclError) as error:self.folder_label.set(str(error));return
         settings=dict(settings,independent_selection=True)
-        destination=self.folder_output.get() if self.folder_save.get() else str(Path(__file__).resolve().parent/'cache'/'image_work')
+        destination=self.folder_output.get() if self.folder_save.get() else str(cache_dir()/'image_work')
         if not destination:self.choose_image_output();destination=self.folder_output.get()
         if not destination:return
         self.stash_folder_review();self.folder_review=None;self.folder_review_owner=None
@@ -203,7 +204,7 @@ class FolderBatchUI:
         def worker():
             sources={}
             if pixels:
-                folder=Path(__file__).resolve().parent/'cache'/'folder_inputs'/uuid.uuid4().hex;folder.mkdir(parents=True)
+                folder=cache_dir()/'folder_inputs'/uuid.uuid4().hex;folder.mkdir(parents=True)
                 for index,image in pixels.items():
                     path=folder/f'{index:08d}.png';_atomic_png(image,path);sources[str(index)]=str(path)
             return ('image_batch',image_batch(files,destination,self.engine,settings,self.folder_stop,self.folder_progress,sources=sources))
