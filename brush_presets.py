@@ -132,9 +132,9 @@ class BrushPresetUI(BrushToolSettings):
         try:
             self.brush_presets=self.brush_preset_store.load()
             if not self.brush_preset_store.path.exists():self.brush_preset_store.write(self.brush_presets)
-        except (OSError,ValueError,KeyError,TypeError) as error:
+        except (OSError,ValueError,KeyError,TypeError) as exc:
             self.brush_presets={'Default':brush_defaults()}
-            error=str(error)
+            error=str(exc)
         self.brush_preset_selected=tk.StringVar(value='Default');self.brush_preset_name=tk.StringVar()
         self.brush_preset_note=tk.StringVar(value=error or 'Il preset si applica allo strumento selezionato: punta, raggio, opacità, flusso e spaziatura.')
         group=ttk.LabelFrame(panel,text='PRESET PENNELLO / GOMMA / CLONE',padding=6);group.pack(fill='x',pady=5)

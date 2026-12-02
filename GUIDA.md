@@ -350,11 +350,11 @@ Rotella per lo zoom; **tasto centrale premuto e trascinamento** per spostare la 
 
 ## Download e prestazioni
 
-**BiRefNet adattivo** è un’alternativa più compatta, circa 181 MB: usa l’esportazione ONNX dinamica di senty-au, con convoluzioni native e pesi BiRefNet Lite. **Automatica** prova 512 pixel di analisi e, soltanto in caso di memoria insufficiente, riprova a 384 e 256.  Puoi impostare una risoluzione manuale fra quelle proposte: per renderla effettiva premi di nuovo Riconosci soggetto. Una risoluzione maggiore può recuperare dettagli ma consuma più memoria; non aumenta le dimensioni finali del file, che sono sempre quelle originali.
+**BiRefNet adattivo** è un’alternativa più compatta, circa 181 MB: usa l’esportazione ONNX dinamica di senty-au, con convoluzioni native e pesi BiRefNet Lite. **Automatica** prova 512 pixel di analisi e, soltanto in caso di memoria insufficiente, riprova a 384 e 256. Puoi impostare una risoluzione manuale fra quelle proposte: per renderla effettiva premi di nuovo Riconosci soggetto. Una risoluzione maggiore può recuperare dettagli ma consuma più memoria; non aumenta le dimensioni finali del file, che sono sempre quelle originali.
 
-**InSPyReNet** è ora il modello inizialmente selezionato. Il primo uso scarica circa 395 MB; l’analisi è fissa a 1024 × 1024 e richiede più memoria. Il controllo di risoluzione sopra viene ignorato quando è selezionato. Sul PC attuale può servire chiudere altri programmi; se la memoria non basta, l’app mostra un errore e puoi tornare a BiRefNet adattivo.
+**InSPyReNet** è il modello inizialmente selezionato. Prima di usarlo, apri **Immagine → Gestisci componenti IA…** e premi **Installa**; il download è circa 377 MiB. Anche BiRefNet adattivo si installa da quella finestra. L'app mostra autore, licenza, attribuzione e fonte, verifica hash e dimensione e permette di annullare o riprovare. Non scarica modelli all'avvio o quando scegli un modello. Dopo l'installazione i modelli funzionano offline. InSPyReNet analizza a 1024 × 1024 e richiede più memoria; il controllo di risoluzione sopra viene ignorato. Sul PC attuale può servire chiudere altri programmi; se la memoria non basta, puoi tornare a BiRefNet adattivo.
 
-Il modello **Silueta**, circa 44 MB, è una riserva compatta già collaudata. Le esportazioni standard di BiRefNet General (973 MB) e Lite (224 MB) sono scaricate ma **hanno fallito per memoria insufficiente su questo computer**: non sono la configurazione consigliata. Portrait e IS-Net si scaricano al primo uso e non sono collaudati qui. Le immagini vengono elaborate localmente. Serve Internet per i download iniziali, poi i modelli già presenti funzionano offline. Un solo modello resta caricato, con impostazioni che limitano le copie e la memoria trattenuta. Il ritaglio e l’esportazione possono essere più lenti per foto grandi. Il limite di apertura è 60 megapixel. La selezione automatica conserva il soggetto dominante, che può includere più oggetti.
+La variante release espone al momento solo InSPyReNet e BiRefNet adattivo, perché i pesi delle altre opzioni rembg non hanno ancora una provenienza, revisione e licenza fissate per la procedura di installazione. La copia di lavoro originale non è stata modificata. Le immagini vengono elaborate localmente. Un solo modello resta caricato, con impostazioni che limitano le copie e la memoria trattenuta. Il ritaglio e l’esportazione possono essere più lenti per foto grandi. Il limite di apertura è 60 megapixel. La selezione automatica conserva il soggetto dominante, che può includere più oggetti.
 
 ## Reinstallazione su un altro computer
 
@@ -362,7 +362,7 @@ Installa Python 3.12 a 64 bit con Tcl/Tk dal sito ufficiale Python. Da questa ca
 
 ## Licenze e sorgenti
 
-Il codice originale di Scontorno Studio è MIT, vedi `LICENSE`. Le dipendenze e i pesi conservano le loro licenze. Il confronto con fonti e condizioni d’uso è in `RICERCA.md`. Le foto nella cartella `esempio` provengono dai campioni pubblici di [rembg](https://github.com/danielgatis/rembg/tree/main/examples) e servono soltanto al collaudo; non sono immagini dell’utente.
+Il file `LICENSE` specifica i file del codice a cui si applica; non estende la stessa licenza automaticamente a modelli, dipendenze o asset. L’ambito della licenza per l’intero repository è ancora in revisione. Il confronto con fonti e condizioni d’uso è in `RICERCA.md` e `THIRD_PARTY_COMPONENTS.md`. Le immagini di esempio del checkout di sviluppo provengono dai campioni pubblici di [rembg](https://github.com/danielgatis/rembg/tree/main/examples) e sono escluse dal repository release finché non ne sono verificati i diritti.
 
 Modello adattivo: [senty-au/BiRefNet_lite-ONNX-dynamic](https://huggingface.co/senty-au/BiRefNet_lite-ONNX-dynamic), licenza MIT, revisione fissata `173d635935b93839608b9b9039da8d1d212471e9`. SHA-256 del file verificato: `1e0da42f0fde010e32e938bad388457ecefe35806fde9d923421997861ae9391`. L’app verifica questa impronta quando carica il modello. Non esegue codice remoto del repository.
 
@@ -719,7 +719,7 @@ La differenza di opacità è una differenza di alpha (trasparenza reale): un pix
 
 ## Contenuto della copia GitHub
 
-I modelli supportati si scaricano quando richiesti dall’app, salvo BiRefNet adattivo: quel modello richiede il file models/birefnet-dynamic/model.onnx descritto sopra. In alternativa scegli InSPyReNet o Silueta. I modelli dell’ingrandimento richiedono i rispettivi download o componenti descritti nella guida. I preset personali vengono creati localmente e non vengono pubblicati.
+I modelli di scontorno disponibili si installano esplicitamente da **Immagine → Gestisci componenti IA…** e sono verificati prima dell’uso. I modelli dell’ingrandimento richiedono ancora i rispettivi download o componenti descritti nella guida; la gestione in-app di quei motori è in preparazione. I preset personali vengono creati localmente e non vengono pubblicati.
 
 ## Comandi del laccio, storia e apertura trascinando
 

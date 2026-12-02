@@ -1,57 +1,25 @@
 """Local segmentation and full-resolution alpha compositing. MIT."""
 import os
-import hashlib
-import urllib.request
 from pathlib import Path
-from app_paths import cache_dir, model_dir
+from app_paths import cache_dir
+from external_components import component_path, verify_component
 import numpy as np
 from PIL import Image, ImageOps, ImageFilter, ImageChops
 
 ROOT = Path(__file__).resolve().parent
-MODELS_ROOT = model_dir()
-os.environ['U2NET_HOME'] = str(MODELS_ROOT)
-os.environ['REMBG_HOME'] = str(MODELS_ROOT)
 os.environ.setdefault('NUMBA_CACHE_DIR', str(cache_dir() / 'numba'))
 os.environ.setdefault('OMP_NUM_THREADS', '4')
 
 MODELS = {
     'InSPyReNet — 1024 px (RAM alta)': 'inspyrenet-onnx',
     'BiRefNet adattivo — consigliato': 'birefnet-dynamic',
-    'Compatto — Silueta': 'silueta',
-    'Equilibrato — BiRefNet Lite': 'birefnet-general-lite',
-    'Qualità — General (RAM elevata)': 'birefnet-general',
-    'Ritratti — BiRefNet Portrait': 'birefnet-portrait',
-    'Alternativa — IS-Net': 'isnet-general-use',
 }
-
-INSPYRENET_URL = 'https://github.com/yashmishra12/inspyrenet-onnx/releases/download/v1.0.0/inspyrenet_base.onnx'
-INSPYRENET_SHA256 = '31b7b16a77407d0c4a0d00c6c0e2790a53dacf8c0baf0eaa8ab0cc094951d016'
-INSPYRENET_SIZE = 395399874
 
 
 def _inspyrenet_model_path():
-    path = MODELS_ROOT / 'inspyrenet' / 'inspyrenet_base.onnx'
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if path.exists() and path.stat().st_size != INSPYRENET_SIZE:
-        path.unlink()
-    if not path.exists():
-        temporary = path.with_suffix('.onnx.part')
-        try:
-            with urllib.request.urlopen(INSPYRENET_URL, timeout=60) as response, temporary.open('wb') as target:
-                while True:
-                    block = response.read(1024 * 1024)
-                    if not block:
-                        break
-                    target.write(block)
-            temporary.replace(path)
-        except Exception as e:
-            temporary.unlink(missing_ok=True)
-            raise RuntimeError('Download InSPyReNet non riuscito. Verifica la connessione Internet e riprova.') from e
-    with path.open('rb') as source:
-        digest = hashlib.file_digest(source, 'sha256').hexdigest()
-    if digest != INSPYRENET_SHA256:
-        path.unlink(missing_ok=True)
-        raise RuntimeError('Il file InSPyReNet non supera il controllo d’integrità; è stato rimosso. Riprova il download.')
+    path = component_path('inspyrenet')
+    if not verify_component('inspyrenet'):
+        raise RuntimeError('InSPyReNet non è installato o il file non supera la verifica. Apri Immagine → Gestione componenti IA e premi Installa.')
     return path
 
 def load_image(path):
@@ -69,8 +37,9 @@ class Engine:
 
     def predict(self, image, model, side='Automatica'):
         report=self.progress_callback or (lambda percent,label:None)
+        if model not in ('inspyrenet-onnx', 'birefnet-dynamic'):
+            raise RuntimeError('Questo modello non è disponibile nella variante release: non è ancora stato verificato per download e licenza.')
         report(0,'Avvio riconoscimento')
-        from rembg import new_session, remove
         if self.model != model or self.session is None:
             report(5,'Caricamento modello IA')
             self.session = None
@@ -85,26 +54,20 @@ class Engine:
             options.inter_op_num_threads = 1
             try:
                 if model == 'birefnet-dynamic':
-                    path = MODELS_ROOT / 'birefnet-dynamic' / 'model.onnx'
-                    if not path.exists():
-                        raise RuntimeError('Modello adattivo mancante. Ripristina la cartella models oppure usa Silueta.')
-                    with path.open('rb') as source:
-                        digest=hashlib.file_digest(source,'sha256').hexdigest()
-                    if digest != '1e0da42f0fde010e32e938bad388457ecefe35806fde9d923421997861ae9391':
-                        raise RuntimeError('Il file del modello adattivo è incompleto o corrotto.')
+                    path = component_path('birefnet-dynamic')
+                    if not verify_component('birefnet-dynamic'):
+                        raise RuntimeError('BiRefNet adattivo non è installato o il file non supera la verifica. Apri Immagine → Gestione componenti IA e premi Installa.')
                     self.session = ort.InferenceSession(str(path), providers=['CPUExecutionProvider'], sess_options=options)
                 elif model == 'inspyrenet-onnx':
                     # The 1024px SwinB graph otherwise reserves large per-thread MatMul workspaces.
                     options.intra_op_num_threads = 1
                     path = _inspyrenet_model_path()
                     self.session = ort.InferenceSession(str(path), providers=['CPUExecutionProvider'], sess_options=options)
-                else:
-                    self.session = new_session(model, providers=['CPUExecutionProvider'], sess_opts=options)
             except Exception as e:
                 if 'allocation' in str(e).lower() or 'memory' in str(e).lower():
                     if model == 'inspyrenet-onnx':
-                        raise RuntimeError('Memoria insufficiente per InSPyReNet a 1024 px. Chiudi le altre applicazioni e riprova; se l’errore continua, usa BiRefNet adattivo o Silueta.') from e
-                    raise RuntimeError('Memoria insufficiente. Scegli BiRefNet adattivo con analisi Automatica, oppure Silueta.') from e
+                        raise RuntimeError('Memoria insufficiente per InSPyReNet a 1024 px. Chiudi le altre applicazioni e riprova; se l’errore continua, usa BiRefNet adattivo.') from e
+                    raise RuntimeError('Memoria insufficiente. Scegli BiRefNet adattivo con analisi Automatica.') from e
                 raise
             self.model = model
         report(25,'Preparazione immagine')
@@ -128,7 +91,7 @@ class Engine:
                 except Exception as e:
                     if not ('allocation' in str(e).lower() or 'memory' in str(e).lower()): raise
                     if size == sizes[-1]:
-                        raise RuntimeError('Memoria insufficiente per questa risoluzione. Usa Automatica oppure il modello Silueta.') from e
+                        raise RuntimeError('Memoria insufficiente per questa risoluzione. Usa Automatica oppure riduci la risoluzione di analisi.') from e
             report(100,'Soggetto riconosciuto')
             return mask
         if model == 'inspyrenet-onnx':
@@ -155,19 +118,9 @@ class Engine:
                     self.model = None
                     import gc
                     gc.collect()
-                    raise RuntimeError('Memoria insufficiente durante l’inferenza InSPyReNet a 1024 px. Chiudi le altre applicazioni e riprova; se l’errore continua, usa BiRefNet adattivo o Silueta.') from e
+                    raise RuntimeError('Memoria insufficiente durante l’inferenza InSPyReNet a 1024 px. Chiudi le altre applicazioni e riprova; se l’errore continua, usa BiRefNet adattivo.') from e
                 raise
-        try:
-            report(40,'Analisi del soggetto in corso')
-            mask = remove(rgb, session=self.session, only_mask=True,
-                          post_process_mask=False).convert('L')
-            self.last_side = 320 if model=='silueta' else 1024
-        except Exception as e:
-            if 'allocation' in str(e).lower() or 'memory' in str(e).lower():
-                raise RuntimeError('Memoria insufficiente. Usa BiRefNet adattivo con analisi Automatica oppure Silueta.') from e
-            raise
-        report(100,'Soggetto riconosciuto')
-        return mask
+        raise RuntimeError('Il modello selezionato non è supportato dalla variante release.')
 
 def adjust_mask(mask, low=0, high=255, edge=0, feather=0, border_width=0, border_transparency=0):
     if not 0 <= low < high <= 255:

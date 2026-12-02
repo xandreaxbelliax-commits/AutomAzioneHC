@@ -942,7 +942,7 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         for title,commands in [
             ('File',[('Nuovo progetto…',self.new_project),('Apri file… · Ctrl+O',self.open),('Apri video…',self.open_video),('Chiudi scheda · Ctrl+W',self.close_document),('Salva progetto…',self.save_project),('Esporta…',self.export)]),
             ('Modifica',[('Annulla',self.undo),('Ripristina',self.redo),('Storia modifiche…',self.open_edit_history),('Copia',self.copy),('Taglia',self.cut),('Incolla nuovo livello',self.paste_new),('Incolla qui',self.paste_here),('Riempi selezione',self.fill_selection),('Riempi in base al contenuto…',self.content_fill)]),
-            ('Immagine',[('Modifica guidata (ControlNet)…',self.open_structural_edit),('Generatore locale (opzionale)…',self.open_generation),('Cronologia generazioni…',self.open_generation_history),('Luminosità / contrasto / vividezza…',self.adjustments_dialog),('Bilanciamento colore…',self.color_balance_dialog)]),
+            ('Immagine',[('Gestisci componenti IA…',self.open_component_manager),('Modifica guidata (ControlNet)…',self.open_structural_edit),('Generatore locale (opzionale)…',self.open_generation),('Cronologia generazioni…',self.open_generation_history),('Luminosità / contrasto / vividezza…',self.adjustments_dialog),('Bilanciamento colore…',self.color_balance_dialog)]),
             ('Selezione',[('Seleziona tutto',self.select_all),('Intervallo colori…',self.color_range_dialog),('Selezione per intensità',lambda:self.activate_tool(COLOR_INTENSITY_TOOL)),('Pixel del livello',self.select_visible),('Inverti',self.invert_selection),('Deseleziona',self.deselect)]),
             ('Livelli',[('Nuovo',self.new_layer),('Duplica livello · Ctrl+J',self.duplicate_layer),('Copia livelli interi',self.copy_layers),('Trasformazione libera · Ctrl+T',self.begin_free_transform),('Rinomina…',self.rename_layer),*[(label,lambda op=value:self.transform_layers(op)) for label,value in LAYER_TRANSFORM_COMMANDS],('Unisci sotto',self.merge_down),('Unisci selezionati',self.merge_selected),('Unisci visibili',self.merge_visible)]),
             ('Visualizza',[('Adatta',self.fit),('100% / pixel reali',self.actual_pixels)])]:
@@ -954,7 +954,8 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
                            else command_shortcuts.get(label,''))
                 self.command_entries.append({'category':title,'label':label,
                     'shortcut':shortcut,'menu_path':f'{title} → {label}',
-                    'keywords':'','action':command})
+                    'keywords':'modelli installa dipendenze scontorno onnx' if label=='Gestisci componenti IA…' else '',
+                    'action':command})
             if title=='Visualizza':
                 workspace_menu=tk.Menu(submenu,tearoff=False,bg='#333333',fg='#eeeeee',activebackground='#555555')
                 workspace_menu.add_command(label='Ripristina tutto predefinito',command=self.reset_workspace_layout)
@@ -1075,6 +1076,18 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
             GenerationDialog(self)
         except Exception as error:
             messagebox.showerror('Generatore opzionale',str(error))
+
+    def open_component_manager(self):
+        dialog=getattr(self,'component_manager_dialog',None)
+        try:
+            if dialog is not None and dialog.window.winfo_exists():
+                dialog.window.deiconify();dialog.window.lift();dialog.window.focus_force();return
+        except tk.TclError:pass
+        try:
+            from component_manager import ComponentManagerDialog
+            self.component_manager_dialog=ComponentManagerDialog(self.root)
+        except Exception as error:
+            messagebox.showerror('Componenti IA',str(error),parent=self.root)
 
     def open_generation_history(self):
         try:

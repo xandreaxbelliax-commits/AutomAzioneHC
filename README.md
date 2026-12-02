@@ -13,6 +13,10 @@ una foto. L'editor continua a funzionare senza motore e senza modelli: nessun fi
 viene scaricato automaticamente e nessuna dipendenza viene aggiunta all'avvio.
 Le istruzioni sono nella sezione «Generatore locale opzionale» di `GUIDA.md`.
 
+I modelli di scontorno InSPyReNet e BiRefNet si installano su richiesta da
+**Immagine → Gestisci componenti IA…**. Il gestore mostra fonte e licenza, verifica
+gli hash e non scarica file all'apertura dell'app.
+
 La variante viene mantenuta separata dalle cartelle di lavoro ScontornoStudio. Vedi [confronto delle versioni](VARIANT_COMPARISON.md) e [inventario terze parti](THIRD_PARTY_COMPONENTS.md).
 
 ## Avvio locale provvisorio (sviluppatori)
