@@ -21,7 +21,7 @@ class ComponentManagerUiTests(unittest.TestCase):
                 time.sleep(0.005)
             root.update_idletasks()
             self.assertTrue(dialog.scan_complete)
-            self.assertEqual(len(dialog.install_buttons), 2)
+            self.assertEqual(len(dialog.install_buttons), 5)
             self.assertTrue(all(value.get() == "Non installato" for value in dialog.status_vars.values()))
             self.assertTrue(all(button.cget("state") == "normal" for button in dialog.install_buttons.values()))
             dialog.close()

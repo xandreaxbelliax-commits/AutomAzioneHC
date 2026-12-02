@@ -40,6 +40,21 @@ class ExternalComponentsTests(unittest.TestCase):
         path = external_components.component_path("inspyrenet", self.root)
         self.assertEqual(path, self.root / "inspyrenet" / "inspyrenet_base.onnx")
 
+    def test_upscaler_weights_are_pinned_safe_files_under_user_model_root(self):
+        expected = {
+            "upscale-hfa2k-span": ("2xHFA2kSPAN.safetensors", 8_903_384),
+            "upscale-lexica-dat2": ("4xLexicaDAT2_otf.safetensors", 139_792_588),
+            "upscale-realwebphoto-atd": ("4xRealWebPhoto_v3_atd.safetensors", 81_689_540),
+        }
+        for component_id, (filename, size) in expected.items():
+            with self.subTest(component=component_id):
+                spec = external_components.get_component(component_id)
+                self.assertEqual(external_components.component_path(component_id, self.root), self.root / "upscale" / filename)
+                self.assertEqual(spec.expected_size, size)
+                self.assertEqual(len(spec.sha256), 64)
+                self.assertIn("/resolve/", spec.url)
+                self.assertEqual(spec.category, "Ingrandimento")
+
     def test_missing_and_corrupt_components_are_reported(self):
         path = external_components.component_path("inspyrenet", self.root)
         self.assertEqual(external_components.component_status("inspyrenet", self.root), "missing")

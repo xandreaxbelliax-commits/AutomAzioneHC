@@ -4,7 +4,7 @@ from tkinter import ttk,messagebox
 from dataclasses import replace
 import threading
 from PIL import Image,ImageTk
-from upscale import upscale,MODELS,MODEL_INFO,model_available,BASE,parse_progress_percent
+from upscale import upscale,MODELS,MODEL_INFO,MODEL_COMPONENTS,model_available,parse_progress_percent
 from upscale_preview import ComparePreview
 from image_limits import check_upscale_memory
 
@@ -27,7 +27,8 @@ class UpscaleUI:
         win=tk.Toplevel(self.root);win.title('Ingrandisci con IA locale');win.transient(self.root);win.grab_set()
         win.geometry('950x690');win.minsize(760,580)
         labels={f'[{MODEL_INFO[name][0]}] {name}'+(' — non installato' if not model_available(name) else ''):name for name in MODELS}
-        model=tk.StringVar(value=list(labels)[0]);factor=tk.IntVar(value=2);device=tk.StringVar(value='Auto');tile=tk.IntVar(value=96)
+        default_model=next((name for name in MODELS if model_available(name)),next(iter(MODEL_COMPONENTS)))
+        model=tk.StringVar(value=next(label for label,name in labels.items() if name==default_model));factor=tk.IntVar(value=2);device=tk.StringVar(value='Auto');tile=tk.IntVar(value=96)
         controls=ttk.Frame(win,padding=12);controls.pack(fill='x')
         ttk.Label(controls,text='Modello').grid(row=0,column=0,sticky='w')
         model_box=ttk.Combobox(controls,textvariable=model,values=list(labels),state='readonly',width=53);model_box.grid(row=0,column=1,padx=8)
@@ -46,7 +47,10 @@ class UpscaleUI:
         doc=self.doc;revision=doc.revision;original=doc.composite()
         def dimensions(*args):
             name=labels[model.get()];weight,detail,native=MODEL_INFO[name]
-            availability='Installato' if model_available(name) else f'Non installato. Cartella da recuperare dal portatile: {BASE}'
+            if model_available(name):availability='Installato'
+            elif name in MODEL_COMPONENTS:
+                availability='Non installato. Apri Immagine → Gestisci componenti IA… per scaricarlo e verificarlo.'
+            else:availability='Non installato. Questo modello non è ancora nel catalogo installabile della variante release.'
             description.configure(text=f'{availability}\n{weight} • {detail}\nTutti i livelli vengono ingranditi mantenendo trasparenza e posizioni. Auto usa NVIDIA se disponibile per i modelli PyTorch; Real-ESRGAN/CUGAN usano Vulkan. I modelli pesanti sono lenti sul processore.')
             f=factor.get();info.set(f'{doc.size[0]} × {doc.size[1]} → {doc.size[0]*f} × {doc.size[1]*f} pixel');state['result']=None;apply.configure(state='disabled');comparison.set_images(original,None)
         def preview(result):
@@ -60,7 +64,8 @@ class UpscaleUI:
             if state['running']:return
             f=factor.get();name=labels[model.get()];selected_device=device.get();selected_tile=tile.get()
             if not model_available(name):
-                messagebox.showerror('Modello non installato',f'Copia i modelli dal portatile in {BASE}, oppure scegli un modello installato.',parent=win);return
+                message='Apri Immagine → Gestisci componenti IA… per installare questo modello.' if name in MODEL_COMPONENTS else 'Questo modello non è disponibile o non è ancora verificato per l’installazione nella variante release.'
+                messagebox.showerror('Modello non installato',message,parent=win);return
             try:check_upscale_memory(doc.size,f,MODEL_INFO[name][2] or f,[layer.pixels.size for layer in doc.layers],len(self.selection_maps)+(self.doc.selection is not None))
             except ValueError as error:messagebox.showerror('Ingrandimento non disponibile',str(error),parent=win);return
             state['running']=True;state['stop'].clear();state['result']=None

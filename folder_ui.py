@@ -12,26 +12,29 @@ from app_paths import cache_dir
 
 class FolderBatchUI:
     def build_folder_upscale_controls(self,panel):
-        from upscale import MODELS,model_available
+        from upscale import MODELS,MODEL_COMPONENTS,model_available
         self.folder_upscale_enabled=tk.BooleanVar(value=False)
-        self.folder_upscale_model=tk.StringVar(value=next((name for name in MODELS if model_available(name)),next(iter(MODELS))))
+        self.folder_upscale_model=tk.StringVar(value=next((name for name in MODELS if model_available(name)),next(iter(MODEL_COMPONENTS))))
         self.folder_upscale_factor=tk.IntVar(value=4);self.folder_upscale_tile=tk.IntVar(value=96);self.folder_upscale_device=tk.StringVar(value='Auto')
         group=ttk.LabelFrame(panel,text='Primo passaggio · cartelle immagini',padding=8);group.pack(fill='x',pady=6)
         ttk.Checkbutton(group,text='0. Aumenta risoluzione con IA',variable=self.folder_upscale_enabled).pack(anchor='w')
         ttk.Label(group,text='Prima del riconoscimento e di tutti gli altri passaggi.',wraplength=300).pack(anchor='w',pady=3)
         ttk.Label(group,text='Modello').pack(anchor='w')
         ttk.Combobox(group,textvariable=self.folder_upscale_model,values=list(MODELS),state='readonly',width=28).pack(fill='x',pady=3)
+        ttk.Label(group,text='I modelli verificati si installano da Immagine → Gestisci componenti IA…',wraplength=300).pack(anchor='w',pady=(0,3))
         for label,var,values in [('Ingrandimento ×',self.folder_upscale_factor,(2,3,4)),('Calcolo',self.folder_upscale_device,('Auto','Processore','GPU NVIDIA')),('Porzioni (px)',self.folder_upscale_tile,(64,96,128,256))]:
             row=ttk.Frame(group);row.pack(fill='x',pady=2)
             ttk.Label(row,text=label).pack(side='left')
             ttk.Combobox(row,textvariable=var,values=values,state='readonly',width=14).pack(side='right')
 
     def folder_upscale_parameters(self,check_model=False):
-        from upscale import MODELS,model_available
+        from upscale import MODELS,MODEL_COMPONENTS,model_available
         config=dict(enabled=self.folder_upscale_enabled.get(),model=self.folder_upscale_model.get(),factor=self.folder_upscale_factor.get(),tile=self.folder_upscale_tile.get(),device=self.folder_upscale_device.get())
         if config['model'] not in MODELS or config['factor'] not in (2,3,4) or config['tile'] not in (64,96,128,256) or config['device'] not in ('Auto','Processore','GPU NVIDIA'):
             raise ValueError('Parametri di aumento risoluzione non validi.')
-        if check_model and config['enabled'] and not model_available(config['model']):raise ValueError('Modello di aumento risoluzione non installato: '+config['model'])
+        if check_model and config['enabled'] and not model_available(config['model']):
+            message='Apri Immagine → Gestisci componenti IA… per installare il modello: ' if config['model'] in MODEL_COMPONENTS else 'Modello non verificato o non installato: '
+            raise ValueError(message+config['model'])
         return config
 
     def build_folder_panel(self,panel):

@@ -719,7 +719,7 @@ La differenza di opacità è una differenza di alpha (trasparenza reale): un pix
 
 ## Contenuto della copia GitHub
 
-I modelli di scontorno disponibili si installano esplicitamente da **Immagine → Gestisci componenti IA…** e sono verificati prima dell’uso. I modelli dell’ingrandimento richiedono ancora i rispettivi download o componenti descritti nella guida; la gestione in-app di quei motori è in preparazione. I preset personali vengono creati localmente e non vengono pubblicati.
+I modelli di scontorno e i tre modelli verificati per l’ingrandimento si installano esplicitamente da **Immagine → Gestisci componenti IA…**. Per l’ingrandimento il catalogo offre **SPAN HFA2k** per anime e illustrazioni (leggero, 2×), **LexicaDAT2** per immagini IA (pesante, 4×) e **ATD RealWebPhoto** per foto e strutture (pesante, 4×). Il gestore mostra fonte, autore, licenza e attribuzione, verifica dimensione e SHA-256, e permette di annullare o riprovare il download. I pesi `.safetensors` vengono salvati nell’area modelli dell’utente; non sono inclusi nell’installer. Gli altri modelli dell’elenco non sono ancora nel catalogo installabile della variante release. I preset personali vengono creati localmente e non vengono pubblicati.
 
 ## Comandi del laccio, storia e apertura trascinando
 

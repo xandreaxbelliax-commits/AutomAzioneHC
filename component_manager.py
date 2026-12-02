@@ -21,7 +21,7 @@ ACCENT = "#00d6ee"
 class ComponentManagerDialog:
     def __init__(self, master):
         self.window = tk.Toplevel(master)
-        self.window.title("Componenti IA · AutomAzioneHC")
+        self.window.title("Modelli e componenti IA · AutomAzioneHC")
         self.window.geometry("760x620")
         self.window.minsize(620, 480)
         self.window.configure(bg=BG)
@@ -44,9 +44,27 @@ class ComponentManagerDialog:
             bg=BG, fg=MUTED, wraplength=700, justify="left",
         ).pack(anchor="w", padx=18, pady=(0, 12))
 
-        cards = tk.Frame(self.window, bg=BG)
-        cards.pack(fill="both", expand=True, padx=14)
+        body = tk.Frame(self.window, bg=BG)
+        body.pack(fill="both", expand=True, padx=14)
+        canvas = tk.Canvas(body, bg=BG, highlightthickness=0)
+        scrollbar = ttk.Scrollbar(body, orient="vertical", command=canvas.yview)
+        canvas.configure(yscrollcommand=scrollbar.set)
+        scrollbar.pack(side="right", fill="y")
+        canvas.pack(side="left", fill="both", expand=True)
+        cards = tk.Frame(canvas, bg=BG)
+        cards_window = canvas.create_window((0, 0), window=cards, anchor="nw")
+        cards.bind("<Configure>", lambda _event: canvas.configure(scrollregion=canvas.bbox("all")))
+        canvas.bind("<Configure>", lambda event: canvas.itemconfigure(cards_window, width=event.width))
+        canvas.bind(
+            "<MouseWheel>",
+            lambda event: canvas.yview_scroll(-1 * (event.delta // 120), "units"),
+        )
+        current_category = None
         for component_id, spec in COMPONENTS.items():
+            if spec.category != current_category:
+                current_category = spec.category
+                tk.Label(cards, text=current_category.upper(), bg=BG, fg=ACCENT,
+                         font=("Segoe UI", 10, "bold")).pack(anchor="w", padx=4, pady=(8, 3))
             card = tk.Frame(cards, bg=PANEL, highlightbackground="#46515e", highlightthickness=1)
             card.pack(fill="x", padx=3, pady=5)
             tk.Label(card, text=spec.name, bg=PANEL, fg=FG,

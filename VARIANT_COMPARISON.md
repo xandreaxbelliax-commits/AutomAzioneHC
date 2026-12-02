@@ -31,10 +31,10 @@ Gli altri 122 file comuni considerati hanno lo stesso contenuto SHA-256 nel mome
 
 | Funzione | Punto di accesso visibile | Implementazione da verificare per la distribuzione |
 |---|---|---|
-| Riconoscimento/scontorno | Pulsante **Riconosci soggetto** e pannello **IA**; InSPyReNet è la prima scelta configurata | app.py, engine.py; i modelli sono esterni e il launcher punta ancora alla cartella di ScontornoStudio. |
-| Ingrandimento immagine | Pulsante **Ingrandisci IA** | upscale_ui.py, upscale.py; i pesi e alcuni eseguibili sono esterni alla variante e richiedono un catalogo di installazione con licenza/hash. |
-| Generazione di immagini e modifica di un’immagine | Menu **Immagine → Generatore locale (opzionale)…** | generation.py; profili presenti, ma catalogo e modelli non sono nella variante e il codice predefinito usa un percorso E: fisso. |
-| Modifica guidata / ControlNet | Menu **Immagine → Modifica guidata (ControlNet)…** | structural_edit_ui.py, structural_edit_backend.py; motore e checkpoint non sono presenti e il backend usa un percorso E: fisso. |
+| Riconoscimento/scontorno | Pulsante **Riconosci soggetto** e pannello **IA**; InSPyReNet è la prima scelta configurata | app.py, engine.py, external_components.py; InSPyReNet e BiRefNet dinamico sono installabili da fonti fissate e verificati. Il download reale su Windows pulito resta da provare. |
+| Ingrandimento immagine | Pulsante **Ingrandisci IA** | upscale_ui.py, upscale.py, external_components.py; il gestore installa tre pesi CC BY 4.0 fissati, in formato safetensors. Gli altri modelli e i motori Vulkan restano da verificare. |
+| Generazione di immagini e modifica di un’immagine | Menu **Immagine → Generatore locale (opzionale)…** | generation.py; profili presenti e percorsi configurabili nell’area utente, ma motori e modelli non sono ancora nel catalogo installabile. |
+| Modifica guidata / ControlNet | Menu **Immagine → Modifica guidata (ControlNet)…** | structural_edit_ui.py, structural_edit_backend.py; motore e checkpoint non sono ancora nel catalogo installabile e vanno verificati singolarmente. |
 | Guida e comandi rapidi | Menu **Guida → Istruzioni strumenti / Comandi rapidi**; palette con **Ctrl+Maiusc+P** | help_center.py, command_palette.py, shortcuts.py, app.py; la tabella va confrontata con tutti i binding reali prima del rilascio. |
 
 La presenza di un comando nella UI non dimostra che la funzione sia installabile o pronta in una distribuzione pulita. Nel pacchetto di rilascio ogni funzione opzionale dovrà mostrare in modo chiaro se il motore e il modello sono installati, con una procedura esplicita per recuperarli.
@@ -43,7 +43,7 @@ La presenza di un comando nella UI non dimostra che la funzione sia installabile
 
 1. Verificare su un profilo Windows pulito la migrazione verso i percorsi per utente; rimuovere le dipendenze residue da ambienti Python condivisi e creare il runtime autonomo.
 2. Completare il lock e verificare una build Windows pulita.
-3. Implementare il catalogo in-app di runtime/modelli con stato, licenza, download esplicito, hash, progresso e recupero errori.
+3. Estendere il catalogo in-app ai componenti restanti che superano l’audit; il gestore esistente copre ora scontorno e tre pesi d’ingrandimento.
 4. Completare avvisi/licenze e verificare i file binari e i pesi reali, non soltanto il repository upstream.
 5. Rendere l’installer riproducibile, installare le associazioni e anteprime .aahc in modo reversibile e verificare aggiornamento/disinstallazione.
 6. Pubblicare istruzioni, release e link di donazione dopo una revisione finale. Nessuna pubblicazione GitHub è stata eseguita.

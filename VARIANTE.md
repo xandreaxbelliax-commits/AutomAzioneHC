@@ -9,7 +9,7 @@ I nuovi progetti vengono salvati in `.aahc`, estensione identificativa del forma
 - `AutomAzioneHC.cmd` avvia il programma con il nome corrente; `Avvia.cmd` resta disponibile come alias compatibile.
 - `Esempio.cmd` apre l'esempio incluso.
 - Configurazioni, preset, sessioni, modelli e cache vengono scritti nell'area dati dell'utente (`%LOCALAPPDATA%/AutomAzioneHC` su Windows). Le variabili `AUTOMAZIONEHC_DATA_DIR` e `AUTOMAZIONEHC_MODELS_DIR` consentono di cambiare i percorsi.
-- Il catalogo AI può essere impostato con `AUTOMAZIONEHC_AI_CATALOG` o con la variabile compatibile `SCONTORNO_AI_CATALOG`. L'installazione guidata delle dipendenze e il blocco dei download impliciti all'uso restano da completare prima del rilascio. Vedi `THIRD_PARTY_COMPONENTS.md`.
+- Il menu **Immagine → Gestisci componenti IA…** installa su richiesta InSPyReNet, BiRefNet dinamico e tre pesi verificati per l'ingrandimento; non scarica modelli all'avvio o quando scegli uno strumento. Generazione, modifica guidata, altri pesi e motori attendono ancora il proprio audit e catalogo. Vedi `THIRD_PARTY_COMPONENTS.md`.
 
 La copia corrente non contiene un ambiente Python autonomo e il lock delle dipendenze è incompleto. Lo script `Prepara GPU NVIDIA.cmd` è uno strumento di sviluppo e non va usato automaticamente dall’app o dall’installer. Il setup riproducibile e indipendente è ancora da realizzare.
 

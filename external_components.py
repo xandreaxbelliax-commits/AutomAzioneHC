@@ -34,6 +34,7 @@ class ComponentSpec:
     license_url: str
     donation_url: str | None = None
     use_note: str = ""
+    category: str = "Scontorno"
 
 
 COMPONENTS: dict[str, ComponentSpec] = {
@@ -83,6 +84,75 @@ COMPONENTS: dict[str, ComponentSpec] = {
             "dei dati di addestramento. L'installazione non costituisce una garanzia sui diritti di ogni "
             "uso commerciale: consulta le fonti collegate se questo aspetto è determinante."
         ),
+    ),
+    "upscale-hfa2k-span": ComponentSpec(
+        id="upscale-hfa2k-span",
+        name="SPAN HFA2k · illustrazioni · 2×",
+        description="Ingrandimento leggero 2× per anime, disegni e illustrazioni.",
+        url=(
+            "https://huggingface.co/Phips/2xHFA2kSPAN/resolve/"
+            "5aa99d4dc1602482550fa466c8482698910d030b/2xHFA2kSPAN.safetensors?download=true"
+        ),
+        sha256="616666ffaa9ccdf604e3d6b98bf1ec32c6ed08c4d36da7fed1d013843e5a45e9",
+        relative_path=Path("upscale") / "2xHFA2kSPAN.safetensors",
+        expected_size=8_903_384,
+        size_label="circa 8,5 MiB",
+        author="Philip Hofmann (Phhofm / Phips)",
+        license_name="CC BY 4.0",
+        attribution="Philip Hofmann, 2xHFA2kSPAN · CC BY 4.0; modello scaricato senza modifiche.",
+        source_url="https://huggingface.co/Phips/2xHFA2kSPAN",
+        license_url="https://creativecommons.org/licenses/by/4.0/",
+        use_note=(
+            "Peso safetensors fissato a una revisione immutabile e verificato con dimensione e SHA-256. "
+            "La scheda ufficiale descrive un modello 2× per anime e riporta l'attribuzione dell'autore."
+        ),
+        category="Ingrandimento",
+    ),
+    "upscale-lexica-dat2": ComponentSpec(
+        id="upscale-lexica-dat2",
+        name="LexicaDAT2 · immagini IA · 4×",
+        description="Ingrandimento pesante 4× per immagini generate con IA e texture ricostruite.",
+        url=(
+            "https://huggingface.co/Phips/4xLexicaDAT2_otf/resolve/"
+            "18592463f6927aa4b5d368f8fbd36eb0cceab0b7/4xLexicaDAT2_otf.safetensors?download=true"
+        ),
+        sha256="d88ff4fa56cda009664728d20932df027544aececcd3229ade0c5690ccc02360",
+        relative_path=Path("upscale") / "4xLexicaDAT2_otf.safetensors",
+        expected_size=139_792_588,
+        size_label="circa 133 MiB",
+        author="Philip Hofmann (Phhofm / Phips)",
+        license_name="CC BY 4.0",
+        attribution="Philip Hofmann, 4xLexicaDAT2_otf · CC BY 4.0; modello scaricato senza modifiche.",
+        source_url="https://huggingface.co/Phips/4xLexicaDAT2_otf",
+        license_url="https://creativecommons.org/licenses/by/4.0/",
+        use_note=(
+            "Peso safetensors fissato a una revisione immutabile e verificato con dimensione e SHA-256. "
+            "La scheda ufficiale lo descrive come modello 4× per immagini generate con IA."
+        ),
+        category="Ingrandimento",
+    ),
+    "upscale-realwebphoto-atd": ComponentSpec(
+        id="upscale-realwebphoto-atd",
+        name="ATD RealWebPhoto · foto e strutture · 4×",
+        description="Ingrandimento pesante 4× per foto web, strutture e texture; può ricostruire dettagli.",
+        url=(
+            "https://huggingface.co/Phips/4xRealWebPhoto_v3_atd/resolve/"
+            "c2a862eaffccaddf038b4f5f47370c9c73979fec/4xRealWebPhoto_v3_atd.safetensors?download=true"
+        ),
+        sha256="1812b76bb92e0a1af04c3cf02b7bd192acbe35abb071442026bc3827033a5412",
+        relative_path=Path("upscale") / "4xRealWebPhoto_v3_atd.safetensors",
+        expected_size=81_689_540,
+        size_label="circa 77,9 MiB",
+        author="Philip Hofmann (Phhofm / Phips)",
+        license_name="CC BY 4.0",
+        attribution="Philip Hofmann, 4xRealWebPhoto_v3_atd · CC BY 4.0; modello scaricato senza modifiche.",
+        source_url="https://huggingface.co/Phips/4xRealWebPhoto_v3_atd",
+        license_url="https://creativecommons.org/licenses/by/4.0/",
+        use_note=(
+            "Peso safetensors fissato a una revisione immutabile e verificato con dimensione e SHA-256. "
+            "La scheda ufficiale lo descrive per foto web e degradazioni da compressione, ridimensionamento e sfocatura."
+        ),
+        category="Ingrandimento",
     ),
 }
 

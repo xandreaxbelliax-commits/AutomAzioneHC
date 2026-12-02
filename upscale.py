@@ -31,12 +31,26 @@ MODEL_INFO={
     'Real-HAT Sharper — dettagli e strutture':('Pesante','Più nitidezza e dettaglio ricostruito: consigliato per strutture e materiali.',4),
     'ATD RealWebPhoto — strutture e texture':('Pesante','Restauro percettivo di fotografie, edifici e texture; può modificare dettagli.',4),
 }
+MODEL_COMPONENTS={
+    'SPAN HFA2k — illustrazioni':'upscale-hfa2k-span',
+    'LexicaDAT2 — immagini IA':'upscale-lexica-dat2',
+    'ATD RealWebPhoto — strutture e texture':'upscale-realwebphoto-atd',
+}
 _MODEL_CACHE=None
 class Cancelled(Exception): pass
 
+def model_path(name):
+    model=MODELS.get(name,'')
+    component_id=MODEL_COMPONENTS.get(name)
+    if component_id:
+        from external_components import component_path
+        managed_path=component_path(component_id)
+        if managed_path.is_file():return managed_path
+    return BASE/model
+
 def model_available(name):
     model=MODELS.get(name,'')
-    if model.endswith('.pth'):return (BASE/model).is_file()
+    if model.endswith('.pth'):return model_path(name).is_file()
     if model=='cugan-pro':
         return any(p.parent.joinpath('models-pro').is_dir() for p in (BASE/'cugan').rglob('realcugan-ncnn-vulkan.exe'))
     folder=BASE/'official'
@@ -104,7 +118,9 @@ def upscale(image,model_name,factor,stop,progress=lambda s:None,tile=96,device='
     check(stop)
     if model_name not in MODELS or factor not in (2,3,4): raise ValueError('Parametri di ingrandimento non validi.')
     if not model_available(model_name):
-        raise ValueError(f'Modello non installato: {model_name}. Copia i modelli dal portatile nella cartella {BASE}, oppure seleziona un modello indicato come installato.')
+        if model_name in MODEL_COMPONENTS:
+            raise ValueError(f'Modello non installato: {model_name}. Apri Immagine → Gestisci componenti IA… per installarlo.')
+        raise ValueError(f'Modello non disponibile o non installato: {model_name}. Scegli un modello installato o un componente verificato nel gestore IA.')
     size=(image.width*factor,image.height*factor)
     native=MODEL_INFO[model_name][2] or factor
     check_upscale_memory(image.size,factor,native)
@@ -118,8 +134,8 @@ def upscale(image,model_name,factor,stop,progress=lambda s:None,tile=96,device='
         rgba[invisible,:3]=rgba[indices[0][invisible],indices[1][invisible],:3]
     rgb=Image.fromarray(rgba[:,:,:3]);model=MODELS[model_name]
     native=MODEL_INFO[model_name][2] or factor
-    if model.endswith('.pth'):
-        path=BASE/model
+    if model.endswith(('.pth','.safetensors')):
+        path=model_path(model_name)
         if not path.is_file(): raise ValueError(f'Modello mancante: {path.name}')
         out=infer_torch(rgb,path,stop,progress,tile,device)
     else:
