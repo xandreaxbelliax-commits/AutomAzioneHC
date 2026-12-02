@@ -1,0 +1,40 @@
+.venv/
+__pycache__/
+*.pyc
+cache/
+models/
+tcl/
+automation_presets.json
+lasso_presets.json
+*.scontorno
+*.aahc
+generation_config.json
+ui_preferences.json
+brush_presets.json
+brush_tool_settings.json
+shell_preview/registry-backup.json
+shell_preview/native-machine-backup.json
+shell_preview/native-system-status.txt
+shell_preview/machine-icon-backup.json
+
+packages/
+PERF.md
+/Esempio.cmd
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+coverage.xml
+htmlcov/
+*.log
+
+# Esempi e riproduzioni locali: i diritti e l'origine dei file non sono
+# ancora verificati per la pubblicazione.
+/esempio/
+/tests/wand_layer_repro.scontorno
+
+# Binari legacy delle anteprime shell: non pubblicare finché provenienza e
+# licenze di ciascun artefatto non sono state ricostruite.
+/shell_preview/*.exe
+/shell_preview/*.dll
+/shell_preview/*.ico
+/shell_preview/native/*.dll

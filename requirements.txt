@@ -1,0 +1,15 @@
+rembg[cpu]==2.0.85
+Pillow==12.3.0
+tkinterdnd2==0.4.3
+
+imageio-ffmpeg==0.6.0
+
+opencv-python-headless>=4.10
+numba>=0.68.0
+
+PyPatchMatch==2.1.1
+
+# Ingrandimento IA locale (torch CPU installato dal repository PyTorch)
+spandrel==0.4.2
+torch>=2.6
+torchvision>=0.21
