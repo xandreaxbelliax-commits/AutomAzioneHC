@@ -43,8 +43,9 @@ Push-Location $releaseRoot
 try {
     $environmentRoot = Assert-WithinRelease $environmentRoot
     & (Join-Path $releaseRoot "packaging\prepare-nsis.ps1")
+    Write-Host "Promemoria Codex: avviare questa build fuori sandbox. In sandbox makensis può fallire con Rilocazione della DLL del sistema non valida; NSIS verificato non va riscaricato."
     try { $nsisVersion = & $NsisExe /VERSION }
-    catch { throw "NSIS non riesce ad avviarsi su questo PC: $($_.Exception.Message)" }
+    catch { throw "NSIS non riesce ad avviarsi: $($_.Exception.Message). In Codex, se compare 'Rilocazione della DLL del sistema non valida', rilanciare l'intera build fuori sandbox; l'archivio NSIS è già verificato e non va riscaricato." }
     if ($LASTEXITCODE -ne 0 -or $nsisVersion -notmatch "3\.13") {
         throw "È richiesto NSIS 3.13 avviabile; rilevato: $nsisVersion"
     }

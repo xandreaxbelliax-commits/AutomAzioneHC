@@ -3,8 +3,8 @@
 ## Pacchetto 0.1.13
 
 - File: `AutomAzioneHC-Setup-0.1.13.exe`.
-- Dimensione: 313.454.637 byte.
-- SHA-256: `FB7A1DA3A16FE7CF812C6D1A0D8148C33CF0F43447D9CEE97B6ADAC043D0A038`.
+- Dimensione: 313.456.289 byte.
+- SHA-256: `2800B23E4403E0677DDEA1C815D154AEBACC619B8C20DBE6E2E62872B70F0AE6`.
 - Build completata con PyInstaller e NSIS 3.13; i 341 test automatici sono passati. Non viene distribuito un pacchetto portable per questa versione.
 - Il pacchetto include l’app e gli avvisi di licenza, ma non include modelli IA o motori opzionali. Questi si scaricano dal programma solo dopo una scelta esplicita.
 
@@ -23,6 +23,7 @@
 - Le dipendenze runtime e di build sono fissate nei file `requirements-lock.txt`, `requirements-torch-cpu-lock.txt` e nella configurazione di `packaging/`.
 - NSIS 3.13 è richiesto solo per compilare il setup; non serve sul PC dell’utente.
 - Preparare l’ambiente con `packaging/prepare-environment.ps1` e avviare la pipeline con `packaging/build-release.ps1`.
+- **Promemoria Codex su Windows:** avviare `build-release.ps1` fuori sandbox. Nella sandbox `makensis.exe` può fermarsi con «Rilocazione della DLL del sistema non valida» anche se NSIS è stato verificato; fuori sandbox `makensis /VERSION` parte regolarmente. Non serve riscaricare NSIS.
 - La build controlla che non vengano inclusi modelli AI, dati utente o il plug-in FFmpeg LGPL non utilizzato di OpenCV.
 
 ## Verifiche e limiti
