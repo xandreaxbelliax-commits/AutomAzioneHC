@@ -17,6 +17,7 @@ datas = [
     (str(RELEASE_ROOT / "README.md"), "."),
     (str(RELEASE_ROOT / "VERSION.txt"), "."),
     (str(RELEASE_ROOT / "SOSTIENI.md"), "."),
+    (str(RELEASE_ROOT / "packaging" / "paypal-support-qr-padded.bmp"), "assets"),
     (str(RELEASE_ROOT / "LICENSE"), "."),
     (str(RELEASE_ROOT / "THIRD_PARTY_COMPONENTS.md"), "."),
     (str(RELEASE_ROOT / "THIRD_PARTY_NOTICES.md"), "."),

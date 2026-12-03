@@ -1,14 +1,16 @@
 # AutomAzioneHC
 
-Editor desktop per scontornare e modificare immagini, gestire livelli e frame video, usare strumenti di selezione e animare immagini. Le funzioni opzionali di IA locale possono riconoscere soggetti, ingrandire, generare o modificare immagini.
+AutomAzioneHC nasce per rendere facile lo scontorno delle immagini e raggiungere un’accuratezza elevata con automazioni configurabili: il riconoscimento del soggetto è seguito da passaggi di selezione e rifinitura, che puoi controllare e correggere manualmente.
 
-**Versione:** 0.1.12 · **Sistema:** Windows 10/11, 64 bit · **Licenza:** GPL-3.0-or-later.
+Accanto allo scontorno, include strumenti per lavorare sulle immagini come laccio poligonale, bacchetta magica, pennelli e gomma, oltre alla gestione di livelli e frame video e all’animazione. L’IA locale può anche ingrandire immagini; le funzioni generative e di modifica sono opzionali.
+
+**Versione:** 0.1.13 · **Sistema:** Windows 10/11, 64 bit · **Licenza:** GPL-3.0-or-later.
 
 Le modifiche di questa versione sono elencate in [CHANGELOG.md](CHANGELOG.md).
 
 ## Installazione
 
-Scarica `AutomAzioneHC-Setup-0.1.12.exe` dalla pagina **Releases** e avvia l’installer. Puoi scegliere la cartella, decidere se creare un collegamento sul Desktop e se avviare subito il programma. L’installer può chiedere l’autorizzazione di Windows per installare il runtime Microsoft Visual C++ se manca o è obsoleto.
+Scarica `AutomAzioneHC-Setup-0.1.13.exe` dalla pagina **Releases** e avvia l’installer. Puoi scegliere la cartella, decidere se creare un collegamento sul Desktop e se avviare subito il programma. L’installer può chiedere l’autorizzazione di Windows per installare il runtime Microsoft Visual C++ se manca o è obsoleto.
 
 I nuovi progetti usano l’estensione `.aahc`; i progetti `.scontorno` esistenti restano apribili. L’installazione registra il formato per l’utente corrente e non imposta silenziosamente AutomAzioneHC come app predefinita.
 
@@ -24,7 +26,7 @@ Apri **Guida → Istruzioni strumenti** o **Guida → Comandi rapidi**. La palet
 
 ## Sostieni il progetto
 
-I contributi sono facoltativi e non sbloccano funzioni. Il messaggio punk e il link PayPal sono in [SOSTIENI.md](SOSTIENI.md). Per sostenere gli autori di modelli e librerie, usa i collegamenti ufficiali nell’inventario delle terze parti.
+Il pulsante viola **☕ Dona** nella barra delle azioni apre una finestra ampia con QR e link PayPal cliccabile. I contributi sono facoltativi e non sbloccano funzioni; il messaggio completo è in [SOSTIENI.md](SOSTIENI.md). Per sostenere gli autori di modelli e librerie, usa i collegamenti ufficiali nell’inventario delle terze parti.
 
 ## Avvio per sviluppatori
 

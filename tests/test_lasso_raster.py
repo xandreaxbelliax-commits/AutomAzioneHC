@@ -52,6 +52,7 @@ class LassoRasterTests(unittest.TestCase):
         studio=Studio.__new__(Studio)
         studio.doc=document;studio.busy=False;studio.lasso_points=[(20,20),(40,20),(40,40),(20,40)]
         studio.lasso_mode='add';studio.lasso_strength=SimpleNamespace(get=lambda:100)
+        studio.selection_feather=SimpleNamespace(get=lambda:0);studio.selection_feather_lasso=SimpleNamespace(get=lambda:False)
         studio.selection_antialias=SimpleNamespace(get=lambda:False);studio.lasso_history=[]
         studio.lasso_start_state=None;studio.closed_lasso_stack=[];studio.auto_selection=False
         studio.render=lambda:None;studio.status=SimpleNamespace(set=lambda message:None)

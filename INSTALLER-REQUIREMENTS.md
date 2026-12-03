@@ -1,11 +1,11 @@
 # Installer Windows e stato delle verifiche
 
-## Pacchetto 0.1.12
+## Pacchetto 0.1.13
 
-- File: `AutomAzioneHC-Setup-0.1.12.exe`.
-- Dimensione: 313.456.536 byte.
-- SHA-256: `CAA78E692A31AF8C47926BAE388CD1D391D0A72E7E01F97197164B9ADD2EB029`.
-- Build completata con PyInstaller e NSIS 3.13. Non viene distribuito un pacchetto portable per questa versione.
+- File: `AutomAzioneHC-Setup-0.1.13.exe`.
+- Dimensione: 313.454.637 byte.
+- SHA-256: `FB7A1DA3A16FE7CF812C6D1A0D8148C33CF0F43447D9CEE97B6ADAC043D0A038`.
+- Build completata con PyInstaller e NSIS 3.13; i 341 test automatici sono passati. Non viene distribuito un pacchetto portable per questa versione.
 - Il pacchetto include l’app e gli avvisi di licenza, ma non include modelli IA o motori opzionali. Questi si scaricano dal programma solo dopo una scelta esplicita.
 
 ## Installazione per l’utente
@@ -28,7 +28,7 @@
 ## Verifiche e limiti
 
 - Controllo statico della sintassi dei moduli modificati completato.
-- La suite automatica non è stata eseguita per la 0.1.12.
+- Suite automatica completata: 341 test passati. Build PyInstaller e installer NSIS 3.13 completati.
 - Questa build non è stata installata di nuovo su un profilo Windows pulito durante la preparazione del rilascio; apertura, aggiornamento e disinstallazione vanno verificati sul pacchetto pubblicato.
 - Le funzioni di generazione e modifica strutturale con IA non sono state testate a fondo; il programma mostra un avviso nelle rispettive finestre.
 - Il download e l’inferenza end-to-end di ogni componente opzionale non sono stati verificati con questo installer. Prima di usarli, consultare le fonti e le licenze nel file `THIRD_PARTY_COMPONENTS.md`.

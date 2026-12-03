@@ -1,10 +1,11 @@
-"""AutomAzioneHC: AI selection and an editable RGBA layer document. MIT."""
+"""AutomAzioneHC: AI selection and an editable RGBA layer document. GPL-3.0-or-later."""
 import os
 import queue
 import threading
 import time
 import json
 import uuid
+import webbrowser
 from bisect import bisect_left,bisect_right
 from dataclasses import replace
 from pathlib import Path
@@ -14,6 +15,7 @@ from release_info import read_app_version
 APP_VERSION=read_app_version(ROOT)
 from app_paths import cache_dir,user_config_path
 WINDOWS_APP_USER_MODEL_ID='AutomAzioneHC.Photoshop'
+DONATION_URL='https://paypal.me/6Sh6in6'
 if (ROOT/'tcl').exists():
     os.environ['TCL_LIBRARY']=str(ROOT/'tcl'/'tcl8.6')
     os.environ['TK_LIBRARY']=str(ROOT/'tcl'/'tk8.6')
@@ -315,6 +317,10 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
                         bordercolor=border,lightcolor=surface_raised,darkcolor='#292c31',relief='flat')
         style.map('TButton',background=[('pressed','#355d7d'),('active',surface_hover)],
                   foreground=[('disabled','#858b93')],bordercolor=[('focus',accent)])
+        style.configure('Donate.TButton',padding=(11,6),background='#9225b8',foreground='white',
+                        bordercolor='#c851ed',font=('Segoe UI',9,'bold'),relief='flat')
+        style.map('Donate.TButton',background=[('pressed','#6e168e'),('active','#ad37d2')],
+                  foreground=[('disabled','#d4c7da')],bordercolor=[('focus','#20d9f2')])
         style.configure('TNotebook',background=canvas_bg,bordercolor=border,tabmargins=(2,2,2,0))
         style.configure('TNotebook.Tab',padding=(10,6),background=surface_raised,foreground=muted_text,
                         bordercolor=border,lightcolor=surface_raised,darkcolor=canvas_bg)
@@ -358,6 +364,11 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
             add_commandbar_widget(brand,padx=(0,7));self.commandbar_rows[0].append(brand)
         title=ttk.Label(top,text='AutomAzioneHC',font=('Segoe UI',15,'bold'),style='Brand.TLabel',padding=0)
         add_commandbar_widget(title,padx=(0,8));self.commandbar_rows[0].append(title)
+        donation_button=self.button(top,'☕ Dona',self.open_donation_dialog)
+        donation_button.configure(style='Donate.TButton')
+        add_commandbar_widget(donation_button,padx=(0,8))
+        self.commandbar_buttons['☕ Dona']=donation_button
+        self.commandbar_rows[0].append(donation_button)
         self.ai_preview_indicator=tk.Label(top,text='⚠ ANTEPRIMA IA',font=('Segoe UI',8,'bold'),
             bg='#6b4b00',fg='#ffe08a',activebackground='#835c00',activeforeground='white',
             padx=7,pady=4,highlightthickness=1,highlightbackground='#ffd24a',cursor='hand2')
@@ -1036,6 +1047,77 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
             f'AutomAzioneHC\nVersione {APP_VERSION}\n\nSoftware libero · GPL-3.0-or-later',
             parent=self.root,
         )
+
+    def open_donation_url(self):
+        try:
+            if not webbrowser.open(DONATION_URL,new=2):
+                raise RuntimeError('Windows non ha aperto il browser predefinito.')
+        except Exception as error:
+            messagebox.showerror('Dona con PayPal',str(error),parent=self.root)
+
+    def open_donation_dialog(self):
+        dialog=tk.Toplevel(self.root)
+        dialog.title('Sostieni AutomAzioneHC')
+        dialog.transient(self.root)
+        dialog.resizable(False,False)
+        background='#f4f2f6'
+        dialog.configure(bg=background)
+        width,height=820,590
+        try:
+            self.root.update_idletasks()
+            x=self.root.winfo_rootx()+max(0,(self.root.winfo_width()-width)//2)
+            y=self.root.winfo_rooty()+max(0,(self.root.winfo_height()-height)//2)
+        except tk.TclError:
+            x=y=40
+        dialog.geometry(f'{width}x{height}+{x}+{y}')
+
+        tk.Label(dialog,text='Il programma è gratis e open source. Il caffè, purtroppo, no.',
+            bg=background,fg='#800080',font=('Segoe UI',16,'bold'),wraplength=770,
+            justify='center').pack(fill='x',padx=22,pady=(22,18))
+
+        body=tk.Frame(dialog,bg=background)
+        body.pack(fill='both',expand=True,padx=34,pady=(0,12))
+        copy=('Se AutomAzioneHC ti evita qualche clic o il mouse in sciopero, '
+              'puoi sostenere sviluppo e manutenzione.\n\n'
+              'Anche 2 spicci fanno la differenza.\n\n'
+              'È facoltativo: puoi continuare senza donare.\n'
+              'Niente paywall, niente ricatto cyberpunk.')
+        tk.Label(body,text=copy,bg=background,fg='#1E5AA8',font=('Segoe UI',13,'bold'),
+            justify='left',anchor='center',wraplength=390).pack(side='left',fill='both',
+            expand=True,padx=(0,26))
+
+        qr_panel=tk.Frame(body,bg='white',highlightthickness=1,highlightbackground='#d5d0da',
+                          padx=12,pady=12)
+        qr_panel.pack(side='right',anchor='center')
+        qr_path=ROOT/'assets'/'paypal-support-qr-padded.bmp'
+        try:
+            with Image.open(qr_path) as source:
+                source=source.convert('RGB')
+                source.thumbnail((330,350),Image.Resampling.LANCZOS)
+                qr_image=ImageTk.PhotoImage(source.copy(),master=dialog)
+        except (OSError,tk.TclError) as error:
+            dialog.destroy()
+            messagebox.showerror('Dona con PayPal',f'QR PayPal non disponibile: {error}',parent=self.root)
+            return
+        qr_label=tk.Label(qr_panel,image=qr_image,bg='white',bd=0,takefocus=0)
+        qr_label.image=qr_image
+        qr_label.pack()
+        qr_link=tk.Label(qr_panel,text='paypal.me/6Sh6in6',bg='white',fg='#1E5AA8',
+            font=('Segoe UI',11,'bold','underline'),cursor='hand2',takefocus=True,pady=8)
+        qr_link.pack(fill='x')
+        qr_link.bind('<Button-1>',lambda event:self.open_donation_url())
+        qr_link.bind('<Return>',lambda event:self.open_donation_url())
+
+        tk.Label(dialog,text='Grazie per la collaborazione e goditi il programma.',
+            bg=background,fg='#1E5AA8',font=('Segoe UI',11,'bold')).pack(fill='x',pady=(0,14))
+        buttons=tk.Frame(dialog,bg=background)
+        buttons.pack(fill='x',padx=20,pady=(0,18))
+        ttk.Button(buttons,text='Chiudi',command=dialog.destroy).pack(side='right')
+        ttk.Button(buttons,text='☕ Dona con PayPal',style='Donate.TButton',
+            command=self.open_donation_url).pack(side='right',padx=(0,8))
+        dialog.bind('<Escape>',lambda event:dialog.destroy())
+        dialog.grab_set()
+        dialog.focus_set()
 
     def handle_drop(self,paths):
         if self.busy:return False
@@ -5865,7 +5947,7 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
             if self.commandbar_brand is not None:fixed.append(self.commandbar_brand)
             actions=([self.ai_preview_indicator] if self.ai_preview_indicator_visible else [])
             actions.extend(self.commandbar_buttons[text] for text in
-                ('Nuovo','Apri…','Salva','Esporta…','Annulla','Ripristina','⟲ Storia',
+                ('Nuovo','Apri…','Salva','Esporta…','Annulla','Ripristina','⟲ Storia','☕ Dona',
                  'Riconosci soggetto','Cancella sfondo IA','Ingrandisci IA'))
             rows=[fixed]
             row_width=sum(widget.winfo_reqwidth()+4 for widget in fixed)

@@ -1,5 +1,10 @@
 # Registro cambiamenti
 
+## 0.1.13 · 3 dicembre 2026
+
+- Aggiunto il pulsante viola **☕ Dona** nella barra delle azioni. Apre una
+  finestra ampia con il QR PayPal grande, link cliccabile e il messaggio completo.
+
 ## 0.1.12 · 3 dicembre 2026
 
 - Aggiunto un avviso nelle finestre di generazione e modifica strutturale:
