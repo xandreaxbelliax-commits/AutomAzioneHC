@@ -26,7 +26,7 @@ Apri **Guida → Istruzioni strumenti** o **Guida → Comandi rapidi**. La palet
 
 ## Sostieni il progetto
 
-Il pulsante viola **☕ Dona** nella barra delle azioni apre una finestra ampia con QR e link PayPal cliccabile. I contributi sono facoltativi e non sbloccano funzioni; il messaggio completo è in [SOSTIENI.md](SOSTIENI.md). Per sostenere gli autori di modelli e librerie, usa i collegamenti ufficiali nell’inventario delle terze parti.
+Il pulsante viola **☕ Dona** nella barra delle azioni apre una finestra ampia con QR e link PayPal cliccabile. I contributi sono facoltativi e non sbloccano funzioni. Puoi anche donare direttamente qui: [paypal.me/6Sh6in6](https://paypal.me/6Sh6in6). Il messaggio completo è in [SOSTIENI.md](SOSTIENI.md). Per sostenere gli autori di modelli e librerie, usa i collegamenti ufficiali nell’inventario delle terze parti.
 
 ## Avvio per sviluppatori
 
