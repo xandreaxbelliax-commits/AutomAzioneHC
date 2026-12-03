@@ -12,14 +12,26 @@ from tool_icons import COLOR_INTENSITY_TOOL, TOOLS
 TOOL_GUIDE = {
     "Naviga": (
         "Panoramica e scelta del livello sotto al puntatore.",
-        "Con «Seleziona livello / frame con clic sulla tela» attivo, clicca un elemento visibile per attivarlo e trascinalo. Se l'opzione è disattiva, trascina per spostare la vista. Il tasto centrale sposta sempre la vista; la rotella ingrandisce o riduce.",
+        "La mano muove la visuale: con «Seleziona livello / frame con clic sulla tela» attivo, clicca un elemento visibile per attivarlo e trascinalo; se l'opzione è disattiva, il trascinamento sposta la vista. Il tasto centrale sposta sempre la vista; la rotella ingrandisce o riduce.",
         "Opzioni: selezione automatica livello/frame nella scheda Selezione.",
         "Nessun modello AI richiesto.",
     ),
     "Sposta livello": (
         "Sposta i livelli o i frame selezionati sulla tela.",
-        "Trascina l'immagine. Se è attiva la selezione automatica, il clic seleziona prima il livello/frame visibile sotto al puntatore; Ctrl-clic aggiunge alla selezione multipla.",
+        "Le quattro frecce indicano che si spostano i pixel dei livelli/frame selezionati, non il bordo della selezione. Trascina l'immagine. Se è attiva la selezione automatica, il clic seleziona prima il livello/frame visibile sotto al puntatore; Ctrl-clic aggiunge alla selezione multipla.",
         "L'aggancio a guide e righelli si regola dal pulsante Calamita vicino ai righelli. Il tasto centrale trascina la vista.",
+        "Nessun modello AI richiesto.",
+    ),
+    "Sposta selezione": (
+        "Sposta il bordo della selezione mantenendo fermi i pixel dell’immagine.",
+        "Dopo aver creato una selezione, scegli questo strumento e trascina sulla tela. Il bordo può uscire dalla tela: la parte nascosta viene conservata e puoi riportarla dentro con un altro trascinamento. I pixel del livello/frame restano fermi. Ctrl+Z annulla lo spostamento.",
+        "È distinto da Naviga (sposta la visuale) e Sposta livello (sposta i contenuti dei livelli/frame).",
+        "Nessun modello AI richiesto.",
+    ),
+    "Sposta pixel selezionati": (
+        "Taglia e sposta i pixel coperti dalla selezione sul livello attivo.",
+        "Trascina per spostare i pixel: la selezione segue il contenuto e resta intatta anche oltre i bordi della tela. Ctrl+Z annulla lo spostamento. L'azione riguarda il livello attivo.",
+        "Usa «Sposta selezione» per spostare soltanto il bordo senza toccare i pixel. I pixel portati fuori dalla tela restano nel livello e si possono recuperare spostandoli di nuovo verso l'interno.",
         "Nessun modello AI richiesto.",
     ),
     "Trasforma": (
@@ -37,25 +49,25 @@ TOOL_GUIDE = {
     LASSO_SHARED_TOOL: (
         "Disegna una selezione poligonale condivisa tra i livelli.",
         "Clicca per aggiungere i vertici; Invio o doppio clic chiude il tracciato. Clic destro annulla il laccio aperto. Ctrl+Z rimuove i punti recenti uno alla volta.",
-        "Alt o + aggiunge alla selezione, Ctrl sottrae. Shift attiva temporaneamente la calamita: senza premere il mouse mostra solo l'aggancio, un clic aggiunge un punto e trascinare col sinistro ne aggiunge lungo il percorso. Ctrl+Shift inverte la modalità del tracciato aperto. Alt-clic sulla linea inserisce un vertice, Alt-trascina lo sposta; Ctrl-clic su un vertice lo rimuove. Spazio vincola gli angoli secondo il passo scelto. In Proprietà → Selezione trovi antialias, sfumatura, intensità, magnete e gestione dei pesi.",
+        "Alt o + aggiunge alla selezione, Ctrl sottrae. Shift attiva temporaneamente la calamita: senza premere il mouse mostra solo l'aggancio, un clic aggiunge un punto e trascinare col sinistro ne aggiunge lungo il percorso. Ctrl+Shift inverte la modalità del tracciato aperto. Alt-clic sulla linea inserisce un vertice, Alt-trascina lo sposta; Ctrl-clic su un vertice lo rimuove. Spazio vincola gli angoli secondo il passo scelto. Antialias assegna copertura parziale ai pixel sul bordo per ridurre i gradini; la sfumatura ammorbidisce una fascia più ampia. In Proprietà → Selezione trovi entrambe le opzioni e puoi applicare la sfumatura automaticamente al laccio.",
         "Nessun modello AI richiesto.",
     ),
     LASSO_INDEPENDENT_TOOL: (
         "Come Laccio 1, ma memorizza una selezione distinta per ogni livello o frame.",
         "Clicca per aggiungere i vertici; Invio o doppio clic chiude il tracciato. Clic destro annulla il laccio aperto. Ctrl+Z rimuove i punti recenti uno alla volta.",
-        "Alt o + aggiunge, Ctrl sottrae e Shift attiva temporaneamente la calamita: clic singoli o trascinamento col sinistro aggiungono punti, mentre il semplice movimento mostra l'aggancio. Ctrl+Shift inverte la modalità del tracciato aperto. Alt-clic sulla linea inserisce un vertice, Alt-trascina lo sposta; Ctrl-clic su un vertice lo rimuove. Spazio vincola gli angoli. Proprietà → Selezione contiene antialias, sfumatura, intensità, magnete e pesi. L'ambito ∞ segue il livello/frame attivo.",
+        "Alt o + aggiunge, Ctrl sottrae e Shift attiva temporaneamente la calamita: clic singoli o trascinamento col sinistro aggiungono punti, mentre il semplice movimento mostra l'aggancio. Ctrl+Shift inverte la modalità del tracciato aperto. Alt-clic sulla linea inserisce un vertice, Alt-trascina lo sposta; Ctrl-clic su un vertice lo rimuove. Spazio vincola gli angoli. Antialias assegna copertura parziale ai pixel sul bordo; la sfumatura ammorbidisce una fascia più ampia. Proprietà → Selezione contiene entrambe le opzioni e l’applicazione automatica della sfumatura. L'ambito ∞ segue il livello/frame attivo.",
         "Nessun modello AI richiesto.",
     ),
     WAND_SHARED_TOOL: (
         "Seleziona aree in base alla somiglianza del colore, condividendo la maschera tra i livelli.",
         "Clicca o trascina sulle aree da selezionare. La tolleranza 0–255 regola la differenza di colore ammessa; «Solo aree contigue» limita il risultato alla regione collegata al punto cliccato.",
-        "Alt o + aggiunge, Ctrl sottrae. Shift scambia una volta la modalità +/−. Puoi scegliere Nuova selezione, Aggiungi o Sottrai in Proprietà → Bacchetta / Riempi. Laccio/Bacchetta 1 usa la selezione condivisa.",
+        "Alt o + aggiunge, Ctrl sottrae. Shift scambia una volta la modalità +/−. Puoi scegliere Nuova selezione, Aggiungi o Sottrai in Proprietà → Bacchetta / Riempi; in Selezione attiva la sfumatura automatica della bacchetta. Laccio/Bacchetta 1 usa la selezione condivisa.",
         "Nessun modello AI richiesto.",
     ),
     WAND_INDEPENDENT_TOOL: (
         "Come Bacchetta 1, ma conserva una selezione distinta per ogni livello o frame.",
         "Clicca o trascina sulle aree da selezionare. La tolleranza 0–255 regola la differenza di colore; «Solo aree contigue» limita il risultato all'area collegata.",
-        "Alt o + aggiunge, Ctrl sottrae e Shift scambia la modalità +/−. Le opzioni sono in Proprietà → Bacchetta / Riempi. L'ambito ∞ segue il livello/frame attivo.",
+        "Alt o + aggiunge, Ctrl sottrae e Shift scambia la modalità +/−. Le opzioni sono in Proprietà → Bacchetta / Riempi; in Selezione attiva la sfumatura automatica. L'ambito ∞ segue il livello/frame attivo.",
         "Nessun modello AI richiesto.",
     ),
     COLOR_INTENSITY_TOOL: (
@@ -130,15 +142,15 @@ TOOL_GUIDE = {
         "La finestra mostra se il modello è installato e permette di scegliere calcolo, dispositivo e dimensione delle porzioni.",
         "Richiede i pesi del modello scelto e le librerie/runtime indicati nella finestra. Per ora non elabora direttamente i progetti video.",
     ),
-    "Generatore locale (opzionale)": (
-        "Genera immagini in locale o avvia una modifica guidata tramite un profilo installato.",
-        "Apri Immagine → Generatore locale (opzionale), scegli un profilo e inserisci prompt e parametri. Usa la cronologia per recuperare i risultati.",
+    "Genera o trasforma immagine (IA locale)": (
+        "Crea un’immagine da testo oppure varia una foto di partenza con un modello locale.",
+        "Apri Immagine → Genera o trasforma immagine, scegli il modo Da testo o Trasforma immagine, poi profilo e prompt. Usa la cronologia per recuperare i risultati.",
         "Le opzioni dipendono dal profilo: prompt, immagine iniziale, trasformazione e parametri del motore.",
         "È opzionale e richiede il runtime e i modelli del profilo configurati nel catalogo locale; i pesi non sono inclusi automaticamente nel progetto.",
     ),
-    "Modifica guidata (ControlNet)": (
-        "Esegue una modifica basata su prompt e guida strutturale dell'immagine.",
-        "Apri Immagine → Modifica guidata (ControlNet), scegli un'immagine o usa la composizione aperta, imposta guida e prompt, poi calcola e conferma il risultato.",
+    "Modifica immagine mantenendo la struttura (ControlNet)": (
+        "Cambia contenuto o stile partendo da un’immagine e seguendone forme e contorni.",
+        "Apri Immagine → Modifica immagine mantenendo la struttura, scegli un’immagine o la composizione aperta, imposta prompt e forza della struttura, poi calcola e conferma il risultato.",
         "Le opzioni esposte dipendono dal backend strutturale installato.",
         "Funzione opzionale: richiede backend, modelli ControlNet/LCM e relative dipendenze disponibili localmente.",
     ),
@@ -264,7 +276,7 @@ class HelpCenter:
         self.tool_records = []
         seen = set()
         for name in [*TOOLS, "Riconosci soggetto (IA)", "Cancella sfondo IA", "Ingrandisci IA",
-                     "Generatore locale (opzionale)", "Modifica guidata (ControlNet)"]:
+                     "Genera o trasforma immagine (IA locale)", "Modifica immagine mantenendo la struttura (ControlNet)"]:
             if name in seen:
                 continue
             seen.add(name)

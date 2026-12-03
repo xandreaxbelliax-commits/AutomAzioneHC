@@ -1,46 +1,41 @@
 # AutomAzioneHC
 
-Editor locale per scontorno, livelli, laccio magnetico, elaborazione di immagini e video e ingrandimento IA. L’icona cyberpunk e il marchio AutomAzioneHC sono inclusi in `assets/`.
+Editor desktop per scontornare e modificare immagini, gestire livelli e frame video, usare strumenti di selezione e animare immagini. Le funzioni opzionali di IA locale possono riconoscere soggetti, ingrandire, generare o modificare immagini.
 
-> **Stato:** questa cartella è una variante isolata in preparazione alla distribuzione. Al momento non è un pacchetto pronto per utenti: mancano un ambiente autonomo, un lock completo, l’installazione guidata delle dipendenze e l’installer riproducibile.
+**Versione:** 0.1.12 · **Sistema:** Windows 10/11, 64 bit · **Licenza:** GPL-3.0-or-later.
 
-I nuovi progetti si salvano con estensione `.aahc`. I vecchi progetti `.scontorno` restano apribili; il contenuto e la compatibilità non cambiano.
+Le modifiche di questa versione sono elencate in [CHANGELOG.md](CHANGELOG.md).
 
-## Generatore immagini opzionale
+## Installazione
 
-Apri **Immagine → Generatore locale (opzionale)…** per generare da testo o trasformare
-una foto. L'editor continua a funzionare senza motore e senza modelli: nessun file
-viene scaricato automaticamente e nessuna dipendenza viene aggiunta all'avvio.
-Le istruzioni sono nella sezione «Generatore locale opzionale» di `GUIDA.md`.
+Scarica `AutomAzioneHC-Setup-0.1.12.exe` dalla pagina **Releases** e avvia l’installer. Puoi scegliere la cartella, decidere se creare un collegamento sul Desktop e se avviare subito il programma. L’installer può chiedere l’autorizzazione di Windows per installare il runtime Microsoft Visual C++ se manca o è obsoleto.
 
-I modelli di scontorno InSPyReNet e BiRefNet, insieme a tre pesi verificati per
-l’ingrandimento, si installano su richiesta da **Immagine → Gestisci componenti IA…**.
-Il gestore mostra fonte, licenza e attribuzione, verifica gli hash e non scarica
-file all'apertura dell'app.
+I nuovi progetti usano l’estensione `.aahc`; i progetti `.scontorno` esistenti restano apribili. L’installazione registra il formato per l’utente corrente e non imposta silenziosamente AutomAzioneHC come app predefinita.
 
-La variante viene mantenuta separata dalle cartelle di lavoro ScontornoStudio. Vedi [confronto delle versioni](VARIANT_COMPARISON.md) e [inventario terze parti](THIRD_PARTY_COMPONENTS.md).
+## IA e componenti opzionali
 
-## Avvio locale provvisorio (sviluppatori)
+I componenti esterni si installano esplicitamente dal menu **Componenti esterni → Gestisci componenti esterni…**. Puoi visualizzare fonte e licenza, installarli o rimuoverli. Modelli e motori non sono inclusi nell’installer e non vengono scaricati all’avvio.
 
-Le istruzioni seguenti servono solo per l’avvio di sviluppo; non sostituiscono l’installer previsto dal progetto.
+Le IA generative non sono ancora state testate a fondo e potrebbero avere dei problemi. L’app mostra questo avviso anche nelle finestre di generazione e modifica strutturale. I termini dei modelli sono distinti dalla licenza dell’app e possono limitare alcuni usi: consulta [inventario e attribuzioni](THIRD_PARTY_COMPONENTS.md) prima di installarli.
 
-1. Installa Python 3.12 a 64 bit con Tcl/Tk.
-2. Apri un terminale in questa cartella ed esegui:
+## Guida e comandi rapidi
+
+Apri **Guida → Istruzioni strumenti** o **Guida → Comandi rapidi**. La palette comandi si apre con **Ctrl+Maiusc+P**. I dettagli sono anche in [GUIDA.md](GUIDA.md).
+
+## Sostieni il progetto
+
+I contributi sono facoltativi e non sbloccano funzioni. Il messaggio punk e il link PayPal sono in [SOSTIENI.md](SOSTIENI.md). Per sostenere gli autori di modelli e librerie, usa i collegamenti ufficiali nell’inventario delle terze parti.
+
+## Avvio per sviluppatori
+
+Per creare un ambiente locale, usa Python 3.12 a 64 bit con Tcl/Tk 8.6 e lancia:
 
 ```powershell
-python -m venv .venv
-.venv\Scripts\python.exe -m pip install -r requirements.txt
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\packaging\prepare-environment.ps1
 ```
 
-3. Apri `AutomAzioneHC.cmd` (oppure il launcher compatibile `Avvia.cmd`).
+Poi avvia `AutomAzioneHC.cmd`. Le istruzioni per la build Windows e lo stato delle verifiche sono in [INSTALLER-REQUIREMENTS.md](INSTALLER-REQUIREMENTS.md).
 
-Per mostrare in Esplora file l'anteprima composita e il logo sui progetti `.aahc`,
-esegui `shell_preview/Install-AAHC-Preview.ps1` da PowerShell a 64 bit. Richiede il
-provider ArcThumb già registrato per le anteprime `.scontorno`; la registrazione è
-per il solo utente e non imposta l'app predefinita. Per rimuoverla, usa
-`shell_preview/Uninstall-AAHC-Preview.ps1`. La checklist per il futuro installer è
-in [INSTALLER-REQUIREMENTS.md](INSTALLER-REQUIREMENTS.md).
+## Licenza
 
-I modelli IA e gli strumenti aggiuntivi non sono inclusi. I percorsi di alcuni modelli puntano ancora a cartelle esterne: la procedura autonoma di installazione è un lavoro aperto. Consulta [GUIDA.md](GUIDA.md) per le funzioni documentate, [RICERCA.md](RICERCA.md) per l’analisi dei modelli, [THIRD_PARTY_COMPONENTS.md](THIRD_PARTY_COMPONENTS.md) per l’audit e [INSTALLER-REQUIREMENTS.md](INSTALLER-REQUIREMENTS.md) per la configurazione Windows.
-
-Il codice originale usa la licenza MIT in [LICENSE](LICENSE). Le dipendenze e i modelli mantengono le rispettive licenze.
+Il codice e la documentazione originali di AutomAzioneHC sono distribuiti secondo la **GNU GPL 3.0 o successiva** (`GPL-3.0-or-later`); il testo è in [LICENSE](LICENSE). Dipendenze, modelli e altri contenuti esterni mantengono le proprie condizioni, elencate in [THIRD_PARTY_COMPONENTS.md](THIRD_PARTY_COMPONENTS.md) e [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Le immagini e i progetti creati dagli utenti non diventano GPL per il solo fatto di essere elaborati con il programma.

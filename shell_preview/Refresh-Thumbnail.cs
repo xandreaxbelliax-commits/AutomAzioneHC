@@ -49,7 +49,8 @@ class RefreshThumbnail {
         }
         }
         try {
-            string folder=Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"..","cache"));
+            string local=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string folder=Path.Combine(local,"AutomAzioneHC","cache");
             Directory.CreateDirectory(folder);string log=Path.Combine(folder,"thumbnail-refresh.log");
             if(File.Exists(log) && new FileInfo(log).Length>131072)File.WriteAllText(log,"");
             File.AppendAllText(log,DateTime.Now.ToString("s")+" "+(success?"OK ":"ERRORE ")+path+" "+lastError+Environment.NewLine);

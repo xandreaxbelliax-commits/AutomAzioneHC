@@ -9,7 +9,11 @@ def normalize_tool_order(saved, available):
         for name in saved:
             if isinstance(name,str) and name in allowed and name not in result:
                 result.append(name)
-    result.extend(name for name in available if name not in result)
+    for index,name in enumerate(available):
+        if name in result:continue
+        previous=next((candidate for candidate in reversed(available[:index]) if candidate in result),None)
+        if previous is None:result.insert(0,name)
+        else:result.insert(result.index(previous)+1,name)
     return result
 
 

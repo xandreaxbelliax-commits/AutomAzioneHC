@@ -9,9 +9,8 @@ from image_limits import check_upscale_memory
 from app_paths import model_dir
 ROOT=Path(__file__).resolve().parent
 BASE=model_dir()/'upscale'
-MODELS={'Real-ESRGAN — generale':'realesrgan-x4plus','Real-ESRGAN — anime':'realesrgan-x4plus-anime','Real-ESRGAN — anime veloce':'realesr-animevideov3','SPAN — Nomos8k veloce':'SPAN.pth','HAT-S — qualità (lento)':'HAT-S_SRx4.pth'}
+MODELS={'Real-ESRGAN — generale':'realesrgan-x4plus','Real-ESRGAN — anime':'realesrgan-x4plus-anime','Real-ESRGAN — anime veloce':'realesr-animevideov3'}
 MODELS.update({
-    'Real-CUGAN Pro — illustrazioni':'cugan-pro',
     'SPAN HFA2k — illustrazioni':'2xHFA2kSPAN.pth',
     'RealPLKSR HFA2k — illustrazioni':'4xHFA2k_ludvae_realplksr_dysample.pth',
     'LexicaDAT2 — immagini IA':'4xLexicaDAT2_otf.pth',
@@ -22,9 +21,6 @@ MODEL_INFO={
     'Real-ESRGAN — generale':('Medio','Immagini generiche; dettagli più marcati.',4),
     'Real-ESRGAN — anime':('Medio','Disegni e illustrazioni.',4),
     'Real-ESRGAN — anime veloce':('Leggero','Illustrazioni e animazione; rapido, scale native 2×/3×/4×.',0),
-    'SPAN — Nomos8k veloce':('Leggero','Fotografie e immagini generiche degradate.',4),
-    'HAT-S — qualità (lento)':('Pesante','Ricostruzione più conservativa; lento sul processore.',4),
-    'Real-CUGAN Pro — illustrazioni':('Leggero','Illustrazioni; Vulkan su AMD/Intel/NVIDIA. A 4× esegue due passaggi 2×.',0),
     'SPAN HFA2k — illustrazioni':('Leggero','Modello dedicato alle illustrazioni, nativo 2×.',2),
     'RealPLKSR HFA2k — illustrazioni':('Medio','Restauro di illustrazioni con compressione e sfocatura.',4),
     'LexicaDAT2 — immagini IA':('Pesante','Addestrato su immagini generate con IA; ricostruisce texture.',4),
@@ -32,9 +28,14 @@ MODEL_INFO={
     'ATD RealWebPhoto — strutture e texture':('Pesante','Restauro percettivo di fotografie, edifici e texture; può modificare dettagli.',4),
 }
 MODEL_COMPONENTS={
+    'Real-ESRGAN — generale':'upscale-realesrgan-ncnn',
+    'Real-ESRGAN — anime':'upscale-realesrgan-ncnn',
+    'Real-ESRGAN — anime veloce':'upscale-realesrgan-ncnn',
     'SPAN HFA2k — illustrazioni':'upscale-hfa2k-span',
+    'RealPLKSR HFA2k — illustrazioni':'upscale-hfa2k-realplksr',
     'LexicaDAT2 — immagini IA':'upscale-lexica-dat2',
     'ATD RealWebPhoto — strutture e texture':'upscale-realwebphoto-atd',
+    'Real-HAT Sharper — dettagli e strutture':'upscale-real-hat-sharper',
 }
 _MODEL_CACHE=None
 class Cancelled(Exception): pass
@@ -51,8 +52,6 @@ def model_path(name):
 def model_available(name):
     model=MODELS.get(name,'')
     if model.endswith('.pth'):return model_path(name).is_file()
-    if model=='cugan-pro':
-        return any(p.parent.joinpath('models-pro').is_dir() for p in (BASE/'cugan').rglob('realcugan-ncnn-vulkan.exe'))
     folder=BASE/'official'
     stems=[model] if model!='realesr-animevideov3' else [model+'-x'+str(f) for f in (2,3,4)]
     return (folder/'realesrgan-ncnn-vulkan.exe').is_file() and all(
@@ -119,7 +118,7 @@ def upscale(image,model_name,factor,stop,progress=lambda s:None,tile=96,device='
     if model_name not in MODELS or factor not in (2,3,4): raise ValueError('Parametri di ingrandimento non validi.')
     if not model_available(model_name):
         if model_name in MODEL_COMPONENTS:
-            raise ValueError(f'Modello non installato: {model_name}. Apri Immagine → Gestisci componenti IA… per installarlo.')
+            raise ValueError(f'Modello non installato: {model_name}. Apri Componenti esterni → Gestisci componenti esterni… per installarlo.')
         raise ValueError(f'Modello non disponibile o non installato: {model_name}. Scegli un modello installato o un componente verificato nel gestore IA.')
     size=(image.width*factor,image.height*factor)
     native=MODEL_INFO[model_name][2] or factor
@@ -139,25 +138,18 @@ def upscale(image,model_name,factor,stop,progress=lambda s:None,tile=96,device='
         if not path.is_file(): raise ValueError(f'Modello mancante: {path.name}')
         out=infer_torch(rgb,path,stop,progress,tile,device)
     else:
-        cugan=model=='cugan-pro'
-        if cugan:
-            candidates=list((BASE/'cugan').rglob('realcugan-ncnn-vulkan.exe'))
-            if not candidates:raise ValueError('Motore Real-CUGAN non installato.')
-            exe=candidates[0];folder=exe.parent
-        else:folder=BASE/'official';exe=folder/'realesrgan-ncnn-vulkan.exe'
+        folder=BASE/'official';exe=folder/'realesrgan-ncnn-vulkan.exe'
         if not exe.exists():raise ValueError('Motore Vulkan non installato.')
         with tempfile.TemporaryDirectory(prefix='scontorno_sr_') as tmp:
             src=Path(tmp)/'input.png';rgb.save(src)
-            passes=[2,2] if cugan and factor==4 else [native]
+            passes=[native]
             for number,scale in enumerate(passes):
                 check(stop);dst=Path(tmp)/f'output{number}.png'
                 pass_prefix=number/len(passes)*100
                 pass_span=100/len(passes)
                 progress(f'Vulkan: passaggio {number+1}/{len(passes)}')
                 args=[str(exe),'-i',str(src),'-o',str(dst),'-s',str(scale),'-t',str(tile),'-j','1:1:1','-f','png']
-                if cugan:args+=['-m',str(folder/'models-pro'),'-n','-1']
-                else:
-                    args+=['-m',str(folder/'models'),'-n',model]
+                args+=['-m',str(folder/'models'),'-n',model]
                 with (Path(tmp)/'log.txt').open('w+',encoding='utf-8') as log:
                     process=subprocess.Popen(args,stdout=log,stderr=log,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
                     try:

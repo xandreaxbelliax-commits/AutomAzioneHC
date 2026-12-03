@@ -1,4 +1,6 @@
 .venv/
+.venv-release/
+.venv-release-312/
 __pycache__/
 *.pyc
 cache/
@@ -20,6 +22,10 @@ shell_preview/machine-icon-backup.json
 packages/
 PERF.md
 /Esempio.cmd
+/build/
+/build-candidate-*/
+/dist/
+/.build-tools/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
@@ -32,9 +38,13 @@ htmlcov/
 /esempio/
 /tests/wand_layer_repro.scontorno
 
+# Appunti e piani interni di sviluppo, non destinati alla release pubblica.
+/tasks/
+
 # Binari legacy delle anteprime shell: non pubblicare finché provenienza e
 # licenze di ciascun artefatto non sono state ricostruite.
 /shell_preview/*.exe
 /shell_preview/*.dll
 /shell_preview/*.ico
 /shell_preview/native/*.dll
+!/shell_preview/native/arcthumb.dll

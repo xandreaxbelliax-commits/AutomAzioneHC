@@ -6,7 +6,7 @@ from lasso_modes import LASSO_SHARED_TOOL,LASSO_INDEPENDENT_TOOL
 from wand_modes import WAND_SHARED_TOOL,WAND_INDEPENDENT_TOOL
 
 COLOR_INTENSITY_TOOL='Selezione per intensità'
-TOOLS=['Naviga','Sposta livello','Trasforma','Seleziona livelli con riquadro',LASSO_SHARED_TOOL,LASSO_INDEPENDENT_TOOL,WAND_SHARED_TOOL,WAND_INDEPENDENT_TOOL,COLOR_INTENSITY_TOOL,'Pennello','Gomma','Riempi','Ritaglia','Contagocce','Timbro clone','Marionetta','Liquify']
+TOOLS=['Naviga','Sposta livello','Sposta selezione','Sposta pixel selezionati','Trasforma','Seleziona livelli con riquadro',LASSO_SHARED_TOOL,LASSO_INDEPENDENT_TOOL,WAND_SHARED_TOOL,WAND_INDEPENDENT_TOOL,COLOR_INTENSITY_TOOL,'Pennello','Gomma','Riempi','Ritaglia','Contagocce','Timbro clone','Marionetta','Liquify']
 
 def tool_images(master,size=36):
     result={};factor=5
@@ -62,6 +62,26 @@ def tool_images(master,size=36):
                         [(8,10),(4,14),(8,18)],[(20,10),(24,14),(20,18)]]:line(pts,width=1.8)
             d.rounded_rectangle((11*factor,11*factor,17*factor,17*factor),radius=1.5*factor,
                                 fill=base,outline=pink,width=factor)
+        elif name=='Sposta selezione':
+            # Dashed marquee with a four-way cursor: moves the mask, not its pixels.
+            for x1,y1,x2,y2 in ((6,7,26,7),(6,25,26,25),(6,7,6,25),(26,7,26,25)):
+                for step in range(0,20,4):
+                    if x1==x2:
+                        line([(x1,y1+step),(x2,min(y1+step+2,y2))],line_color,1.3)
+                    else:
+                        line([(x1+step,y1),(min(x1+step+2,x2),y2)],line_color,1.3)
+            line([(16,11),(16,21)],cyan,1.8);line([(11,16),(21,16)],cyan,1.8)
+            for pts in [[(14,12),(16,9),(18,12)],[(14,20),(16,23),(18,20)],
+                        [(12,14),(9,16),(12,18)],[(20,14),(23,16),(20,18)]]:
+                line(pts,pink,1.5)
+        elif name=='Sposta pixel selezionati':
+            # Selection with a visibly detached pixel patch and movement arrow.
+            for x1,y1,x2,y2 in ((5,8,17,8),(5,20,17,20),(5,8,5,20),(17,8,17,20)):
+                for step in range(0,12,3):
+                    if x1==x2:line([(x1,y1+step),(x2,min(y1+step+1.5,y2))],line_color,1.2)
+                    else:line([(x1+step,y1),(min(x1+step+1.5,x2),y2)],line_color,1.2)
+            d.rectangle((19*factor,5*factor,26*factor,12*factor),fill=pink,outline=line_color,width=factor)
+            line([(13,14),(21,14)],cyan,1.8);line([(18,11),(21,14),(18,17)],cyan,1.8)
         elif name=='Trasforma':
             # Standard transform box: object bounds, eight handles and rotation cue.
             d.rectangle((7*factor,7*factor,25*factor,25*factor),outline=line_color,width=round(1.5*factor))

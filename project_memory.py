@@ -30,7 +30,7 @@ def check_project_memory(archive,meta,max_pixels):
                 if image.size!=(width,height):raise ValueError('Dimensioni selezione livello non valide.')
         total+=canvas
     # Include room for decoding one PNG, composites, and selection previews.
-    required=total+max(512*1024**2,canvas*24,largest*12)
+    required=total+max(128*1024**2,canvas*24,largest*12)
     free=available_memory()
     if free is not None and required>free*.8:
         raise ValueError(f'Memoria libera insufficiente per aprire tutti i livelli: stimati {required/1024**3:.1f} GB inclusi anteprime e caricamento; disponibili {free/1024**3:.1f} GB. Chiudi altri progetti o applicazioni e riprova. Il file salvato non è stato modificato.')

@@ -2,6 +2,7 @@
 from dataclasses import dataclass, replace
 import copy
 import math
+import re
 import threading
 from pathlib import Path
 from io import BytesIO
@@ -306,6 +307,25 @@ def color_intensity_layer_selection(layer,canvas_size,document_point):
     mask.paste(local_mask,(left,top))
     return sample,mask
 
+def _feather_mask_patch(mask,bounds,canvas_size,radius):
+    """Feather a wand component while keeping enough zero padding around its edge."""
+    radius=float(radius)
+    if radius<=0 or bounds is None:return mask,bounds
+    x0,y0,x1,y1=map(int,bounds)
+    if x1<=x0 or y1<=y0:return mask,bounds
+    if mask.size==canvas_size:patch=mask.crop((x0,y0,x1,y1))
+    else:patch=mask
+    margin=max(1,int(math.ceil(radius*3)))
+    left=max(0,x0-margin);top=max(0,y0-margin)
+    right=min(canvas_size[0],x1+margin);bottom=min(canvas_size[1],y1+margin)
+    padded=Image.new('L',(right-left,bottom-top),0)
+    padded.paste(patch,(x0-left,y0-top))
+    feathered=padded.filter(ImageFilter.GaussianBlur(radius))
+    local_bounds=feathered.getbbox()
+    if local_bounds is None:return Image.new('L',(0,0)),None
+    bx0,by0,bx1,by1=local_bounds
+    return feathered.crop(local_bounds),(left+bx0,top+by0,left+bx1,top+by1)
+
 class Document:
     def __init__(self, image, *, _take_ownership=False):
         if image.width * image.height > MAX_PIXELS:
@@ -319,6 +339,10 @@ class Document:
         self.layers = [Layer('Foto',pixels)]
         self.active = 0
         self.selection = None
+        # Keep a complete mask and document offset when the visible marquee
+        # moves beyond the canvas. Existing selection tools still use the
+        # clipped, canvas-sized ``selection`` image.
+        self._selection_overflow = {}
         self.guides = {'horizontal': [], 'vertical': []}
         self.selection_revision = 0
         self.clipboard = None
@@ -338,15 +362,21 @@ class Document:
 
     def checkpoint(self):
         # Layer pixels are replaced, so snapshots can share their buffers safely.
-        self.history.append(([replace(layer) for layer in self.layers],self.active,self.selection,self.size))
+        self.history.append(([replace(layer) for layer in self.layers],self.active,self.selection,self.size,
+                             dict(self._selection_overflow)))
         self.history = self.history[-12:]
 
     def checkpoint_selection(self):
         """Save only selection state; later layer actions undo before this record."""
-        self.history.append((None,self.active,self.selection,self.size))
+        self.history.append((None,self.active,self.selection,self.size,dict(self._selection_overflow)))
         self.history = self.history[-12:]
 
-    def changed(self,composition=True,invalidate_composite=None):
+    def changed(self,composition=True,invalidate_composite=None,preserve_selection_overflow=False):
+        if self.layers:
+            saved=self._selection_overflow.get(self.layer.identity)
+            if saved is not None and (saved[0] is not self.selection or
+                                      (not composition and not preserve_selection_overflow)):
+                self._selection_overflow.pop(self.layer.identity,None)
         self.revision += 1
         if composition:self.composition_revision += 1
         else:self.selection_revision += 1
@@ -359,13 +389,15 @@ class Document:
         if not self.history: return False
         snapshot=self.history.pop()
         if snapshot[0] is None:
-            _,self.active,self.selection,self.size=snapshot
-            self.changed(composition=False)
+            _,self.active,self.selection,self.size=snapshot[:4]
+            self._selection_overflow=snapshot[4] if len(snapshot)>4 else {}
+            self.changed(composition=False,preserve_selection_overflow=True)
             return True
         before=(self.size,tuple((layer.identity,id(layer.pixels),layer.x,layer.y,layer.visible,layer.opacity) for layer in self.layers))
-        self.layers,self.active,self.selection,self.size = snapshot
+        self.layers,self.active,self.selection,self.size = snapshot[:4]
+        self._selection_overflow=snapshot[4] if len(snapshot)>4 else {}
         after=(self.size,tuple((layer.identity,id(layer.pixels),layer.x,layer.y,layer.visible,layer.opacity) for layer in self.layers))
-        self.changed(composition=before!=after)
+        self.changed(composition=before!=after,preserve_selection_overflow=True)
         return True
 
     def display_pixels(self,layer,pixels=None):
@@ -593,6 +625,7 @@ class Document:
                 layer.pixels=layer.pixels.crop((left-layer.x,top-layer.y,right-layer.x,bottom-layer.y))
                 layer.x=left-x0;layer.y=top-y0
         if self.selection is not None: self.selection=self.selection.crop((x0,y0,x1,y1))
+        self._selection_overflow.clear()
         self.size=(x1-x0,y1-y0);self.changed()
 
     def selection_area(self):
@@ -707,7 +740,7 @@ class Document:
         self.selection=self.render_layer().getchannel('A')
         self.changed(composition=False)
 
-    def magic_selection(self,point,tolerance=32,contiguous=True,mode='replace',checkpoint=True):
+    def magic_selection(self,point,tolerance=32,contiguous=True,mode='replace',checkpoint=True,feather=0):
         import cv2
         from engine import combine_selection
         x,y=map(int,point)
@@ -743,7 +776,17 @@ class Document:
                 if mask_bounds is None:mask=Image.new('L',(0,0))
                 elif mask_bounds==full_bounds:mask=full_mask
                 else:mask=full_mask.crop(mask_bounds)
-            self._wand_match=(match_key,mask,mask_bounds)
+                self._wand_match=(match_key,mask,mask_bounds)
+                self._wand_feather_cache=None
+        radius=max(0.0,float(feather))
+        if radius>0 and mask_bounds is not None:
+            feather_cache=getattr(self,'_wand_feather_cache',None)
+            if feather_cache is not None and feather_cache[0] is mask and feather_cache[1]==radius:
+                mask,mask_bounds=feather_cache[2],feather_cache[3]
+            else:
+                source_mask=mask
+                mask,mask_bounds=_feather_mask_patch(mask,mask_bounds,self.size,radius)
+                self._wand_feather_cache=(source_mask,radius,mask,mask_bounds)
         applied=getattr(self,'_wand_applied',None)
         if applied is not None and applied[0] is mask and applied[1]==mode and applied[2] is self.selection:return False
         patch_in_place=False
@@ -788,12 +831,91 @@ class Document:
         self._wand_source=(key,layer.pixels,layer_pixels,visible_pixels)
         return True
 
-    def feather_selection(self,radius):
+    def selection_extent(self):
+        """Return the un-clipped selection mask and its document-space offset."""
+        if self.selection is None:return None,(0,0)
+        saved=self._selection_overflow.get(self.layer.identity)
+        if saved is not None and saved[0] is self.selection:
+            return saved[1],saved[2]
+        return self.selection,(0,0)
+
+    def translate_selection(self,dx,dy,source=None,checkpoint=True,source_offset=None):
+        """Move the marquee without discarding mask pixels beyond canvas edges."""
+        if self.selection is None:raise ValueError('Crea prima una selezione.')
+        dx,dy=int(dx),int(dy)
+        if source is None:
+            source,base_offset=self.selection_extent()
+        else:
+            base_offset=(0,0) if source_offset is None else source_offset
+        offset=(int(base_offset[0])+dx,int(base_offset[1])+dy)
+        if offset==(0,0):translated=source
+        else:
+            translated=source.transform(source.size,Image.Transform.AFFINE,
+                (1,0,-offset[0],0,1,-offset[1]),resample=Image.Resampling.NEAREST,fillcolor=0)
+        current_source,current_offset=self.selection_extent()
+        same_mask=ImageChops.difference(translated,self.selection).getbbox() is None
+        if same_mask and current_source is source and current_offset==offset:return False
+        if checkpoint:self.checkpoint_selection()
+        self.selection=translated
+        self.changed(composition=False,preserve_selection_overflow=True)
+        if offset==(0,0):self._selection_overflow.pop(self.layer.identity,None)
+        else:self._selection_overflow[self.layer.identity]=(translated,source,offset)
+        return True
+
+    def move_selected_pixels(self,dx,dy,source_mask,source_offset,base_pixels,base_origin,checkpoint=True):
+        """Cut selected coverage from a layer and move it, retaining off-canvas pixels."""
+        layer=self.layer;dx,dy=int(dx),int(dy)
+        base_x,base_y=map(int,base_origin)
+        if dx==0 and dy==0:
+            if layer.pixels is base_pixels and (layer.x,layer.y)==(base_x,base_y):return False
+            layer.pixels=base_pixels;layer.x,layer.y=base_x,base_y;self.changed();return True
+        if source_mask is None:raise ValueError('Crea prima una selezione.')
+        selection_box=source_mask.getbbox()
+        if selection_box is None:return False
+        offset_x,offset_y=map(int,source_offset)
+        left=max(base_x,selection_box[0]+offset_x)
+        top=max(base_y,selection_box[1]+offset_y)
+        right=min(base_x+base_pixels.width,selection_box[2]+offset_x)
+        bottom=min(base_y+base_pixels.height,selection_box[3]+offset_y)
+        if right<=left or bottom<=top:return False
+        mask_box=(left-offset_x,top-offset_y,right-offset_x,bottom-offset_y)
+        coverage=np.asarray(source_mask.crop(mask_box),dtype=np.uint16)
+        if not coverage.any():return False
+        pixels=np.asarray(base_pixels,dtype=np.uint8).copy()
+        px0,py0=left-base_x,top-base_y;px1,py1=right-base_x,bottom-base_y
+        original=pixels[py0:py1,px0:px1].copy()
+        alpha=original[:,:,3].astype(np.uint16)
+        selected_alpha=((alpha*coverage+127)//255).astype(np.uint8)
+        remaining_alpha=((alpha*(255-coverage)+127)//255).astype(np.uint8)
+        if not selected_alpha.any():return False
+        pixels[py0:py1,px0:px1,3]=remaining_alpha
+        moving=original.copy();moving[:,:,3]=selected_alpha
+        yy,xx=np.nonzero(selected_alpha)
+        local_x0,local_x1=int(xx.min()),int(xx.max())+1
+        local_y0,local_y1=int(yy.min()),int(yy.max())+1
+        patch=Image.fromarray(moving[local_y0:local_y1,local_x0:local_x1])
+        patch_x=left+local_x0+dx;patch_y=top+local_y0+dy
+        target_box=(patch_x,patch_y,patch_x+patch.width,patch_y+patch.height)
+        old_box=(base_x,base_y,base_x+base_pixels.width,base_y+base_pixels.height)
+        union=(min(old_box[0],target_box[0]),min(old_box[1],target_box[1]),
+               max(old_box[2],target_box[2]),max(old_box[3],target_box[3]))
+        width,height=union[2]-union[0],union[3]-union[1]
+        if width<=0 or height<=0 or width*height>MAX_PIXELS:
+            raise ValueError(f'Lo spostamento supera il limite di {MAX_PIXELS:,} pixel per livello.')
+        result=Image.new('RGBA',(width,height))
+        result.alpha_composite(Image.fromarray(pixels),dest=(base_x-union[0],base_y-union[1]))
+        result.alpha_composite(patch,dest=(patch_x-union[0],patch_y-union[1]))
+        if checkpoint:self.checkpoint()
+        layer.pixels=result;layer.x,layer.y=union[:2];self.changed()
+        return True
+
+    def feather_selection(self,radius,checkpoint=True):
         if self.selection is None: raise ValueError('Crea prima una selezione.')
         radius=float(radius)
         if radius<0: raise ValueError('La sfumatura non puÃƒÂ² essere negativa.')
         if radius==0: return
-        self.checkpoint_selection();self.selection=self.selection.filter(ImageFilter.GaussianBlur(radius));self.changed(composition=False)
+        if checkpoint:self.checkpoint_selection()
+        self.selection=self.selection.filter(ImageFilter.GaussianBlur(radius));self.changed(composition=False)
 
     def resize_selection(self,pixels,flatten=False):
         """Euclidean morphology with fractional coverage between pixel distances."""
@@ -874,16 +996,32 @@ class Document:
             raise ValueError('Selezione livelli non valida.')
         self.checkpoint()
         layers=[];copies=[];active=None
+        used_names={layer.name.casefold() for layer in self.layers}
         for index,layer in enumerate(self.layers):
             layers.append(layer)
             if index in selected:
-                duplicate=replace(layer,name=layer.name+' copia',pixels=layer.pixels.copy(),identity=uuid.uuid4().hex)
+                duplicate_name=self._next_duplicate_name(layer.name,used_names)
+                used_names.add(duplicate_name.casefold())
+                duplicate=replace(layer,name=duplicate_name,pixels=layer.pixels.copy(),identity=uuid.uuid4().hex)
                 layers.append(duplicate);copies.append(duplicate.identity)
                 if index==self.active:active=len(layers)-1
         self.layers=layers
         self.active=active if active is not None else next(i for i,layer in enumerate(layers) if layer.identity==copies[-1])
         self.selection=None;self.changed()
         return copies
+
+    @staticmethod
+    def _next_duplicate_name(name,used_names):
+        match=re.fullmatch(r'(.*?) copia(?: (\d+))?',str(name).strip(),flags=re.IGNORECASE)
+        base=(match.group(1).rstrip() if match else str(name).strip()) or 'Livello'
+        stem=f'{base} copia'
+        existing=[]
+        pattern=re.compile(rf'^{re.escape(stem)}(?: (\d+))?$',flags=re.IGNORECASE)
+        for used in used_names:
+            found=pattern.fullmatch(str(used).strip())
+            if found:existing.append(int(found.group(1) or 1))
+        if not existing:return stem
+        return f'{stem} {max(existing)+1}'
 
     def transform_layers(self,indices,operation):
         if operation not in LAYER_TRANSFORMS:raise ValueError('Trasformazione non valida.')
@@ -954,6 +1092,16 @@ class Document:
         pixels=self.render_layer(bottom,display=True);pixels.alpha_composite(self.render_layer(top,display=True))
         merged=Layer(bottom.name,pixels)
         self.layers[self.active-1:self.active+1]=[merged];self.active-=1;self.changed()
+
+    def merge_up(self):
+        if self.active>=len(self.layers)-1: raise ValueError('Non esiste un livello sopra.')
+        bottom,top=self.layer,self.layers[self.active+1]
+        if not bottom.visible or not top.visible:
+            raise ValueError('Rendi visibili entrambi i livelli prima di unirli.')
+        self.checkpoint()
+        pixels=self.render_layer(bottom,display=True);pixels.alpha_composite(self.render_layer(top,display=True))
+        merged=Layer(bottom.name,pixels)
+        self.layers[self.active:self.active+2]=[merged];self.changed()
 
     def merge_selected(self,indices):
         indices=sorted(set(int(index) for index in indices))

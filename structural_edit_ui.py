@@ -13,7 +13,7 @@ class StructuralEditDialog:
     def __init__(self, studio):
         self.studio = studio
         self.window = tk.Toplevel(studio.root)
-        self.window.title('Modifica guidata — ControlNet')
+        self.window.title('Modifica immagine mantenendo la struttura — ControlNet')
         self.window.transient(studio.root)
         self.window.geometry('1050x720')
         self.window.minsize(850, 610)
@@ -38,6 +38,7 @@ class StructuralEditDialog:
     def _build(self):
         outer = ttk.Frame(self.window, padding=10)
         outer.pack(fill='both', expand=True)
+        ttk.Label(outer, text='Avviso: le IA generative non sono ancora state testate a fondo e potrebbero avere dei problemi.', wraplength=980).pack(fill='x', pady=(0, 6))
         source_row = ttk.Frame(outer)
         source_row.pack(fill='x')
         ttk.Button(source_row, text='Apri immagine…', command=self.choose_source).pack(side='left')

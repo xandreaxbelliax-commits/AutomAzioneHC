@@ -2,7 +2,7 @@
 import os
 from pathlib import Path
 from app_paths import cache_dir
-from external_components import component_path, verify_component
+from external_components import MissingComponentError, component_path, verify_component
 import numpy as np
 from PIL import Image, ImageOps, ImageFilter, ImageChops
 
@@ -19,7 +19,10 @@ MODELS = {
 def _inspyrenet_model_path():
     path = component_path('inspyrenet')
     if not verify_component('inspyrenet'):
-        raise RuntimeError('InSPyReNet non è installato o il file non supera la verifica. Apri Immagine → Gestione componenti IA e premi Installa.')
+        raise MissingComponentError(
+            'inspyrenet',
+            'InSPyReNet non è installato o il file non supera la verifica. Apri Gestione componenti IA e premi Installa.',
+        )
     return path
 
 def load_image(path):
@@ -56,7 +59,10 @@ class Engine:
                 if model == 'birefnet-dynamic':
                     path = component_path('birefnet-dynamic')
                     if not verify_component('birefnet-dynamic'):
-                        raise RuntimeError('BiRefNet adattivo non è installato o il file non supera la verifica. Apri Immagine → Gestione componenti IA e premi Installa.')
+                        raise MissingComponentError(
+                            'birefnet-dynamic',
+                            'BiRefNet adattivo non è installato o il file non supera la verifica. Apri Gestione componenti IA e premi Installa.',
+                        )
                     self.session = ort.InferenceSession(str(path), providers=['CPUExecutionProvider'], sess_options=options)
                 elif model == 'inspyrenet-onnx':
                     # The 1024px SwinB graph otherwise reserves large per-thread MatMul workspaces.

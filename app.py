@@ -10,6 +10,8 @@ from dataclasses import replace
 from pathlib import Path
 from PIL import Image,ImageTk,ImageDraw,ImageOps
 ROOT=Path(__file__).resolve().parent
+from release_info import read_app_version
+APP_VERSION=read_app_version(ROOT)
 from app_paths import cache_dir,user_config_path
 WINDOWS_APP_USER_MODEL_ID='AutomAzioneHC.Photoshop'
 if (ROOT/'tcl').exists():
@@ -18,9 +20,11 @@ if (ROOT/'tcl').exists():
 import tkinter as tk
 from tkinter import ttk,filedialog,messagebox,simpledialog,colorchooser
 from engine import Engine,MODELS,load_image,adjust_mask,compose,selection,checkerboard,combine_selection,combine_selection_region
+from external_components import MissingComponentError
 from editor import (Document,Layer,cache_layer_alpha_info,layer_has_alpha_in_box,
                     color_range_mask,polygon_bounds,polygon_selection,
-                    color_intensity_layer_selection,MAX_PIXELS,transform_selection,start_polygon_rasterizer_warmup)
+                    color_intensity_layer_selection,_feather_mask_patch,MAX_PIXELS,
+                    transform_selection,start_polygon_rasterizer_warmup)
 from automation import automate_layer,cleanup_parameters
 from session_video import save_session,load_session
 from content_fill import reconstruct
@@ -157,21 +161,20 @@ from brush_presets import BrushPresetUI
 from folder_ui import FolderBatchUI
 from image_batch import ImageBatchInterrupted
 from animation_preview import AnimationPreview,_position_frame
-from automation_presets import PresetUI,default_preset
+from automation_presets import (PresetUI,default_preset,normalize_step_order,normalize_workflow,
+                                add_step,remove_step,move_step,STEP_KEYS,STEP_LABELS)
 from magnetic_lasso import magnetic_trace
 from lasso_presets import LassoPresetUI
 from input_modifiers import ALT_MASK
 from lasso_angles import LassoAngleUI
 from selection_transform_ui import SelectionTransformUI
-from layer_documents import LayerDocumentsUI
+from layer_documents import LayerDocumentsUI,LAYER_TRANSFORM_COMMANDS
 from advanced_editing import AdvancedEditingUI
 from command_palette import CommandPalette
 from help_center import HelpCenter
 from document_tabs import APP_VARIANT_TITLE,path_key,tab_bounds_at
 from project_format import PROJECT_EXTENSION, is_project_file
 
-LAYER_TRANSFORM_COMMANDS=[('Rifletti orizzontale','flip_horizontal'),('Rifletti verticale','flip_vertical'),
-                          ('Ruota 90° orario','rotate_cw'),('Ruota 90° antiorario','rotate_ccw')]
 
 class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,FolderBatchUI,PresetUI,LassoPresetUI,BrushPresetUI,LassoAngleUI):
     @property
@@ -208,12 +211,15 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         self.lasso_history=[];self.closed_lasso=None;self.closed_lasso_stack=[];self.lasso_start_state=None;self.lasso_last_time=0;self.lasso_plus_key=None;self.lasso_key_ctrl=False;self.lasso_key_alt=False;self.lasso_key_shift=False;self.lasso_shift_toggled=False
         self.lasso_key_space=False;self.lasso_angle_step=tk.IntVar(value=45);self.lasso_angle_drag=None
         self.lasso_dragging=False;self.lasso_edit_drag=None;self.lasso_edit_suppress=False;self.lasso_press_start=None;self.lasso_combo_down=False;self.lasso_magnet_radius=tk.IntVar(value=12);self.lasso_magnet_color=tk.IntVar(value=12);self.lasso_magnet_opacity=tk.DoubleVar(value=5);self.lasso_magnet_use_color=tk.BooleanVar(value=True);self.lasso_magnet_use_opacity=tk.BooleanVar(value=True);self.lasso_magnet_target=None;self.lasso_magnet_trace_cache=None;self.lasso_click_only=False
+        self.selection_move_state=None;self.pixel_move_state=None
         self.cached_revision=None;self.cached_document=None;self.layer_rows=[];self.only_selected=tk.BooleanVar(value=False);self.isolated_preview_cache=None;self.isolated_viewport_cache=None;self.moving_selected_source=None;self.layer_move_start=None
         self.video_paste_undo=[];self.transfer_clipboard=None;self.visibility_stroke=None;self.layers_deselected=False;self.selected_layer_ids=set();self.layer_drag=None;self.layer_name_entry=None
         self.layer_selection_anchor=None;self.video_selection_anchor=None
-        self.automation_steps={key:tk.BooleanVar(value=key!='repeat_cleanup') for key in ['recognize','invert_first','delete_first','select_layer','invert_second','expand_enabled','delete_second','repeat_cleanup']}
+        self.automation_steps={key:tk.BooleanVar(value=key!='repeat_cleanup') for key in STEP_KEYS}
+        self.automation_step_order=list(default_preset()['step_order'])
+        self.automation_workflow=[];self.automation_step_vars={};self.automation_step_counts={};self.automation_step_amounts={}
         saved={}
-        self.independent_selection=tk.BooleanVar(value=True);self.automation_control=tk.BooleanVar(value=False);self.selection_maps={};self.selection_owner=None;self.review_pending=None;self.layer_review_pending=None
+        self.independent_selection=tk.BooleanVar(value=True);self.automation_control=tk.BooleanVar(value=True);self.selection_maps={};self.selection_owner=None;self.review_pending=None;self.layer_review_pending=None
         self.automation_crop=tk.BooleanVar(value=False)
         self.automation_export=tk.BooleanVar(value=False)
         self.automation_expand=tk.StringVar(value='0.2')
@@ -223,14 +229,15 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         try:
             saved=json.loads(user_config_path('automation_config.json',
                 legacy_path=ROOT/'automation_config.json').read_text(encoding='utf-8'))
-            self.automation_control.set(bool(saved.get('control',False)));self.independent_selection.set(bool(saved.get('independent_selection',True)));self.automation_export.set(bool(saved.get('export',False)));self.automation_crop.set(bool(saved.get('crop_content',False)))
+            self.automation_control.set(bool(saved.get('control',True)));self.automation_step_order=normalize_step_order(saved);self.independent_selection.set(bool(saved.get('independent_selection',True)));self.automation_export.set(bool(saved.get('export',False)));self.automation_crop.set(bool(saved.get('crop_content',False)))
             if saved.get('version',0)>=4:
                 self.automation_expand.set(str(saved.get('expand',.2)))
                 self.automation_first_count.set(str(saved.get('first_count',3)));self.automation_second_count.set(str(saved.get('second_count',1)))
             self.automation_cleanup_count.set(str(saved.get('cleanup_count',1)));self.automation_cleanup_expand.set(str(saved.get('cleanup_expand',.6)))
             self.automation_cleanup_flatten.set(bool(saved.get('cleanup_flatten',saved.get('selection_flatten',False))))
-            for key,var in self.automation_steps.items(): var.set(bool(saved.get('steps',{}).get(key,key!='repeat_cleanup')))
+            self.set_automation_workflow(normalize_workflow(saved))
         except (OSError,ValueError,TypeError): pass
+        if not self.automation_workflow:self.set_automation_workflow(default_preset()['workflow'])
         self.model=tk.StringVar(value=list(MODELS)[0]);self.side=tk.StringVar(value='Automatica')
         self.tool=tk.StringVar(value='Naviga');self.view=tk.StringVar(value='Trasparenza')
         self.low=tk.IntVar(value=0);self.high=tk.IntVar(value=255);self.edge=tk.IntVar(value=0)
@@ -250,6 +257,7 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         self.show_unselected=tk.BooleanVar(value=True)
         self.deletion_color_enabled=[tk.BooleanVar(value=True) for _ in DELETION_COLORS];self.deletion_detail=tk.IntVar(value=10);self.lasso_strength=tk.IntVar(value=100);self.selection_percent_label=tk.StringVar(value='Selezione sotto cursore: —')
         self.selection_antialias=tk.BooleanVar(value=True);self.selection_feather=tk.DoubleVar(value=0)
+        self.selection_feather_lasso=tk.BooleanVar(value=False);self.selection_feather_wand=tk.BooleanVar(value=False)
         self.free_transform_state=None
         self.ai_adjust_cache=None;self.ai_preview_cache=None
         self.display_cache_key=None;self.display_cache_refs=None
@@ -367,8 +375,6 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         self.phase_progress=ttk.Progressbar(self.commandbar_progress_frame,mode='determinate',
                                             maximum=100,length=48)
         self.phase_progress.pack(side='left',fill='x',expand=True,padx=(0,4))
-        self.progress=ttk.Progressbar(self.commandbar_progress_frame,mode='indeterminate',length=24)
-        self.progress.pack(side='right')
         add_commandbar_widget(self.commandbar_progress_frame,side='right',padx=4,visible=False)
         self.commandbar_rows[2].append(self.commandbar_progress_frame)
         for text,cmd in [('Nuovo',self.new_project),('Apri…',self.open),('Salva',self.save_project),('Esporta…',self.export)]:
@@ -411,8 +417,12 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
             button.bind('<B1-Motion>',self.tool_drag_motion)
             button.bind('<ButtonRelease-1>',lambda e,item=name:self.tool_drag_release(e,item))
             self.tool_buttons[name]=button;self.tool_button_names[str(button)]=name
-            tip=('Campiona un pixel: la selezione indica la percentuale di quel colore presente nei pixel.'
-                 if name==COLOR_INTENSITY_TOOL else name+' · Trascina per riordinare')
+            tip=({'Naviga':'Naviga: trascina per spostare la vista; con selezione automatica clicca e trascina un livello/frame.',
+                  'Sposta livello':'Sposta livello o frame selezionati sulla tela.',
+                  'Sposta selezione':'Trascina per spostare il bordo della selezione; i pixel dell’immagine restano fermi.',
+                  'Sposta pixel selezionati':'Taglia e sposta i pixel coperti dalla selezione; la selezione segue lo spostamento.'}.get(name)
+                 or ('Campiona un pixel: la selezione indica la percentuale di quel colore presente nei pixel.'
+                     if name==COLOR_INTENSITY_TOOL else name+' · Trascina per riordinare'))
             self.tool_tips.append(ToolTip(button,tip))
         self.refresh_tool_button_states()
         self.rail_color_panel=ttk.LabelFrame(rail,text='Colore',padding=4)
@@ -535,32 +545,15 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         ttk.Label(automation_panel,text='SCONTORNO AUTOMATICO',font=('Segoe UI',10,'bold')).pack(anchor='w')
         ttk.Checkbutton(automation_panel,text='Selezioni indipendenti per livello / frame',variable=self.independent_selection,command=self.switch_selection_mode).pack(anchor='w',pady=4)
         self.build_folder_upscale_controls(automation_panel)
-        ttk.Checkbutton(automation_panel,text='1. Riconosci soggetto con InSPyReNet',variable=self.automation_steps['recognize']).pack(anchor='w',pady=6)
-        ttk.Checkbutton(automation_panel,text='Controllo: pausa dopo tutte le selezioni',variable=self.automation_control).pack(anchor='w',pady=4)
-        self.continue_button=ttk.Button(automation_panel,text='Continua dalle selezioni',command=self.continue_automation);self.continue_button.pack(fill='x',pady=4)
-        for key,label in [('invert_first','2. Inverti selezione IA'),('delete_first','3. Prima cancellazione'),
-                          ('select_layer','4. Seleziona pixel dal livello'),('invert_second','5. Inverti selezione dal livello'),
-                          ('expand_enabled','6. Abilita espansione della selezione (px)')]:
-            ttk.Checkbutton(automation_panel,text=label,variable=self.automation_steps[key]).pack(anchor='w',pady=4)
-        ttk.Spinbox(automation_panel,from_=0,to=200,increment=.1,textvariable=self.automation_expand,width=8).pack(anchor='w',pady=5)
-        ttk.Checkbutton(automation_panel,text='Appiattisci percentuali quando espandi/riduci',variable=self.selection_flatten).pack(anchor='w',pady=4)
-        ttk.Checkbutton(automation_panel,text='7. Seconda cancellazione',variable=self.automation_steps['delete_second']).pack(anchor='w',pady=4)
-        group=ttk.LabelFrame(automation_panel,text='Dopo la seconda cancellazione',padding=6);group.pack(fill='x',pady=5)
-        ttk.Checkbutton(group,text='8. Ripeti espansione + cancellazione',variable=self.automation_steps['repeat_cleanup']).pack(anchor='w')
-        ttk.Checkbutton(group,text='Appiattisci selezione in questi cicli',variable=self.automation_cleanup_flatten).pack(anchor='w',pady=3)
-        for label,var,maximum,increment in [('Espansione per ciclo (px)',self.automation_cleanup_expand,200,.1),('Numero di cicli',self.automation_cleanup_count,100,1)]:
-            row=ttk.Frame(group);row.pack(fill='x',pady=3)
-            ttk.Label(row,text=label).pack(side='left')
-            ttk.Spinbox(row,from_=0 if increment==.1 else 1,to=maximum,increment=increment,textvariable=var,width=7).pack(side='right')
-        ttk.Label(group,text='Ogni ciclo espande la selezione attuale, poi cancella una volta. Le espansioni sono cumulative.',wraplength=300).pack(anchor='w')
-        ttk.Checkbutton(automation_panel,text='9. Ritaglia immagine / frame al contenuto',variable=self.automation_crop).pack(anchor='w',pady=4)
-        ttk.Checkbutton(automation_panel,text='10. Esporta il risultato dopo l’automazione',variable=self.automation_export).pack(anchor='w',pady=4)
+        self.automation_sequence_box=ttk.LabelFrame(automation_panel,text='SEQUENZA DI SELEZIONE E PULIZIA',padding=7);self.automation_sequence_box.pack(fill='x',pady=5)
+        self.automation_sequence_rows=ttk.Frame(self.automation_sequence_box);self.automation_sequence_rows.pack(fill='x')
+        self.automation_add_step_key=tk.StringVar(value='')
+        self.refresh_automation_steps()
+        output_box=ttk.LabelFrame(automation_panel,text='OUTPUT (DOPO LA PULIZIA)',padding=7);output_box.pack(fill='x',pady=5)
+        ttk.Checkbutton(output_box,text='Ritaglia immagine / frame al contenuto',variable=self.automation_crop).pack(anchor='w',pady=3)
+        ttk.Checkbutton(output_box,text='Esporta il risultato dopo l’automazione',variable=self.automation_export).pack(anchor='w',pady=3)
         self.button(automation_panel,'Esegui solo salvataggio / esportazione…',lambda:self.export_active_frames() if self.video_info else self.export()).pack(fill='x',pady=4)
         ttk.Separator(automation_panel).pack(fill='x',pady=8)
-        ttk.Label(automation_panel,text='Numero Canc nella prima fase:').pack(anchor='w')
-        ttk.Spinbox(automation_panel,from_=1,to=100,textvariable=self.automation_first_count,width=8).pack(anchor='w',pady=4)
-        ttk.Label(automation_panel,text='Numero Canc nella seconda fase:').pack(anchor='w')
-        ttk.Spinbox(automation_panel,from_=1,to=100,textvariable=self.automation_second_count,width=8).pack(anchor='w',pady=4)
         ttk.Label(automation_panel,text='PARAMETRI IA CONDIVISI',font=('Segoe UI',10,'bold')).pack(anchor='w')
         ttk.Label(automation_panel,text='Sono gli stessi controlli della scheda IA: modificarli qui li aggiorna anche lì.',wraplength=275).pack(anchor='w',pady=5)
         for label,var,lo,hi,res in [('Soglia sfondo',self.low,0,100,1),('Soglia soggetto',self.high,155,255,1),
@@ -783,10 +776,13 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         ttk.Spinbox(row,from_=0,to=200,increment=.1,textvariable=self.selection_margin,width=7).pack(side='right')
         ttk.Checkbutton(panel,text='Appiattisci percentuali quando espandi/riduci',variable=self.selection_flatten).pack(anchor='w',pady=3)
         commands([('Espandi',lambda:self.resize_selection(True)),('Riduci',lambda:self.resize_selection(False))])
-        ttk.Checkbutton(panel,text='Laccio antialias',variable=self.selection_antialias).pack(anchor='w',pady=4)
+        ttk.Checkbutton(panel,text='Antialias laccio · bordo più regolare',variable=self.selection_antialias).pack(anchor='w',pady=4)
+        ttk.Label(panel,text='L’antialias assegna valori parziali ai pixel sul bordo, riducendo l’effetto a scalini. La sfumatura invece ammorbidisce il contorno su una fascia più ampia.',wraplength=330).pack(anchor='w',pady=(0,4))
         row=ttk.Frame(panel);row.pack(fill='x',pady=3)
         ttk.Label(row,text='Sfumatura (px)').pack(side='left')
-        ttk.Spinbox(row,from_=0,to=100,textvariable=self.selection_feather,width=7,increment=.5).pack(side='right')
+        ttk.Spinbox(row,from_=0,to=100,textvariable=self.selection_feather,width=7,increment=.1).pack(side='right')
+        ttk.Checkbutton(panel,text='Applica automaticamente al laccio',variable=self.selection_feather_lasso).pack(anchor='w',pady=2)
+        ttk.Checkbutton(panel,text='Applica automaticamente alla bacchetta magica',variable=self.selection_feather_wand).pack(anchor='w',pady=2)
         self.button(panel,'Applica sfumatura',self.feather_selected).pack(fill='x',pady=3)
         row=ttk.Frame(panel);row.pack(fill='x',pady=3)
         lasso_modes=ttk.LabelFrame(panel,text='Modalità laccio',padding=4);lasso_modes.pack(fill='x',pady=3)
@@ -942,7 +938,8 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         for title,commands in [
             ('File',[('Nuovo progetto…',self.new_project),('Apri file… · Ctrl+O',self.open),('Apri video…',self.open_video),('Chiudi scheda · Ctrl+W',self.close_document),('Salva progetto…',self.save_project),('Esporta…',self.export)]),
             ('Modifica',[('Annulla',self.undo),('Ripristina',self.redo),('Storia modifiche…',self.open_edit_history),('Copia',self.copy),('Taglia',self.cut),('Incolla nuovo livello',self.paste_new),('Incolla qui',self.paste_here),('Riempi selezione',self.fill_selection),('Riempi in base al contenuto…',self.content_fill)]),
-            ('Immagine',[('Gestisci componenti IA…',self.open_component_manager),('Modifica guidata (ControlNet)…',self.open_structural_edit),('Generatore locale (opzionale)…',self.open_generation),('Cronologia generazioni…',self.open_generation_history),('Luminosità / contrasto / vividezza…',self.adjustments_dialog),('Bilanciamento colore…',self.color_balance_dialog)]),
+            ('Immagine',[('Modifica immagine mantenendo la struttura (ControlNet)…',self.open_structural_edit),('Genera o trasforma immagine (IA locale)…',self.open_generation),('Cronologia generazioni…',self.open_generation_history),('Luminosità / contrasto / vividezza…',self.adjustments_dialog),('Bilanciamento colore…',self.color_balance_dialog)]),
+            ('Componenti esterni',[('Gestisci componenti esterni…',self.open_component_manager)]),
             ('Selezione',[('Seleziona tutto',self.select_all),('Intervallo colori…',self.color_range_dialog),('Selezione per intensità',lambda:self.activate_tool(COLOR_INTENSITY_TOOL)),('Pixel del livello',self.select_visible),('Inverti',self.invert_selection),('Deseleziona',self.deselect)]),
             ('Livelli',[('Nuovo',self.new_layer),('Duplica livello · Ctrl+J',self.duplicate_layer),('Copia livelli interi',self.copy_layers),('Trasformazione libera · Ctrl+T',self.begin_free_transform),('Rinomina…',self.rename_layer),*[(label,lambda op=value:self.transform_layers(op)) for label,value in LAYER_TRANSFORM_COMMANDS],('Unisci sotto',self.merge_down),('Unisci selezionati',self.merge_selected),('Unisci visibili',self.merge_visible)]),
             ('Visualizza',[('Adatta',self.fit),('100% / pixel reali',self.actual_pixels)])]:
@@ -954,7 +951,7 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
                            else command_shortcuts.get(label,''))
                 self.command_entries.append({'category':title,'label':label,
                     'shortcut':shortcut,'menu_path':f'{title} → {label}',
-                    'keywords':'modelli installa dipendenze scontorno onnx' if label=='Gestisci componenti IA…' else '',
+                    'keywords':'modelli installa disinstalla dipendenze scontorno onnx ffmpeg video' if label=='Gestisci componenti esterni…' else '',
                     'action':command})
             if title=='Visualizza':
                 workspace_menu=tk.Menu(submenu,tearoff=False,bg='#333333',fg='#eeeeee',activebackground='#555555')
@@ -990,6 +987,7 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         help_menu.add_command(label='Istruzioni strumenti…',command=self.open_tool_instructions)
         help_menu.add_command(label='Comandi rapidi…',command=self.open_shortcut_reference)
         help_menu.add_separator()
+        help_menu.add_command(label='Informazioni su AutomAzioneHC…',command=self.open_about)
         help_menu.add_command(label='Cerca comandi…  Ctrl+Maiusc+P',command=self.open_command_palette)
         menu.add_cascade(label='Guida',menu=help_menu)
         self.command_palette=CommandPalette(root,lambda:self.command_entries)
@@ -1000,6 +998,8 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
              'keywords':'uso modificatori opzioni requisiti AI','action':self.open_tool_instructions},
             {'category':'Guida','label':'Comandi rapidi…','menu_path':'Guida → Comandi rapidi…',
              'shortcut':'','keywords':'scorciatoie tastiera tasti','action':self.open_shortcut_reference},
+            {'category':'Guida','label':'Informazioni su AutomAzioneHC…','menu_path':'Guida → Informazioni su AutomAzioneHC…',
+             'keywords':'versione versione corrente informazioni about','action':self.open_about},
             {'category':'Guida','label':'Cerca comandi…','menu_path':'Guida → Cerca comandi…',
              'shortcut':'Ctrl+Maiusc+P','keywords':'palette ricerca azioni','action':self.open_command_palette},
         ])
@@ -1029,6 +1029,13 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
 
     def open_shortcut_reference(self):
         self.help_center.show('shortcuts')
+
+    def open_about(self):
+        messagebox.showinfo(
+            'Informazioni su AutomAzioneHC',
+            f'AutomAzioneHC\nVersione {APP_VERSION}\n\nSoftware libero · GPL-3.0-or-later',
+            parent=self.root,
+        )
 
     def handle_drop(self,paths):
         if self.busy:return False
@@ -1077,15 +1084,18 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         except Exception as error:
             messagebox.showerror('Generatore opzionale',str(error))
 
-    def open_component_manager(self):
+    def open_component_manager(self, focus_component_id=None):
         dialog=getattr(self,'component_manager_dialog',None)
         try:
             if dialog is not None and dialog.window.winfo_exists():
-                dialog.window.deiconify();dialog.window.lift();dialog.window.focus_force();return
+                dialog.window.deiconify();dialog.window.lift();dialog.window.focus_force()
+                if focus_component_id:dialog.focus_component(focus_component_id)
+                return
         except tk.TclError:pass
         try:
             from component_manager import ComponentManagerDialog
             self.component_manager_dialog=ComponentManagerDialog(self.root)
+            if focus_component_id:self.component_manager_dialog.focus_component(focus_component_id)
         except Exception as error:
             messagebox.showerror('Componenti IA',str(error),parent=self.root)
 
@@ -1394,11 +1404,12 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         config=saved_settings.get('automation')
         if config and not self.preset_selected.get():
             self.selection_flatten.set(bool(config.get('selection_flatten',False)))
-            self.automation_control.set(config.get('control',False));self.independent_selection.set(config.get('independent_selection',True));self.automation_export.set(config.get('export',False));self.automation_crop.set(config.get('crop_content',False));self.automation_expand.set(str(config.get('expand',.2)))
+            self.automation_control.set(config.get('control',True));self.automation_step_order=normalize_step_order(config);self.independent_selection.set(config.get('independent_selection',True));self.automation_export.set(config.get('export',False));self.automation_crop.set(config.get('crop_content',False));self.automation_expand.set(str(config.get('expand',.2)))
             self.automation_first_count.set(str(config.get('first_count',3)));self.automation_second_count.set(str(config.get('second_count',1)))
             self.automation_cleanup_count.set(str(config.get('cleanup_count',1)));self.automation_cleanup_expand.set(str(config.get('cleanup_expand',.6)))
             self.automation_cleanup_flatten.set(bool(config.get('cleanup_flatten',config.get('selection_flatten',False))))
-            for key,var in self.automation_steps.items():var.set(config.get('steps',{}).get(key,key!='repeat_cleanup'))
+            self.set_automation_workflow(normalize_workflow(config))
+            self.refresh_automation_steps()
             for var,value in zip([self.low,self.high,self.edge,self.feather,self.border_width,self.border_transparency],config.get('mask',[0,255,0,0,0,0])):var.set(value)
             self.clean.set(config.get('clean',False))
         self.doc=document
@@ -1765,6 +1776,10 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         self.action(self.doc.merge_down if self.doc else lambda:None,'Livelli uniti. Ctrl+Z ripristina i livelli separati.')
         self.ai_mask=self.ai_layer=None
 
+    def merge_up(self):
+        self.action(self.doc.merge_up if self.doc else lambda:None,'Livelli uniti. Ctrl+Z ripristina i livelli separati.')
+        self.ai_mask=self.ai_layer=None
+
     def merge_selected(self):
         if self.doc is None or self.busy: return
         self.action(lambda:self.doc.merge_selected(self.selected_layer_indices()),'Livelli selezionati uniti. Ctrl+Z li ripristina separati.')
@@ -2030,6 +2045,10 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
                 self.render();self.status.set('Laccio precedente riaperto: Ctrl+Z rimuove i suoi punti uno alla volta.');return
         self.lasso_history=[];self.closed_lasso=None
         self.action(lambda:self.doc.undo(),'Ultima modifica annullata.')
+        if self.doc is not None and self.independent_selection.get():
+            owner=(id(self.doc),self.doc.layer.identity)
+            self.selection_owner=owner;self.selection_maps[owner[1]]=self.doc.selection
+            self.doc.selection_maps=self.selection_maps;self.render()
 
     def fill_selection(self):
         if self.doc is None or self.busy or not self.finish_selection(): return
@@ -2845,7 +2864,7 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         self.lasso_preset_combo.configure(state='disabled')
         self.preset_combo.configure(state='disabled')
         self.busy=True;self.status.set(message);self.phase_progress['value']=0
-        self.update_operation_progress(message,0);self.set_commandbar_progress_visible(True);self.progress.start(12)
+        self.update_operation_progress(message,0);self.set_commandbar_progress_visible(True)
         for button in self.buttons: button.configure(state='disabled')
         self.schedule_poll(16)
         def worker():
@@ -3722,16 +3741,136 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         self.review_pending=None;self.continue_button.configure(state='normal')
         self.run_job(lambda:('video_batch',process_frames(info,destination,self.engine,settings,start,end,every,self.video_stop,lambda message:self.events.put(('progress',message)),prepared_masks=masks,sources=sources)),'Continuazione con le selezioni corrette…')
 
+    def set_automation_workflow(self,workflow):
+        from copy import deepcopy
+        self.automation_workflow=deepcopy(normalize_workflow({'workflow':workflow}))
+        self.automation_step_order=[item['id'] for item in self.automation_workflow]
+        self.automation_step_vars={item['id']:tk.BooleanVar(value=item.get('enabled',True)) for item in self.automation_workflow}
+        self.automation_step_counts={item['id']:tk.StringVar(value=str(item.get('count',1))) for item in self.automation_workflow if item['action']=='delete'}
+        self.automation_step_amounts={item['id']:tk.StringVar(value=str(item.get('amount',1.0))) for item in self.automation_workflow if item['action']=='feather'}
+        cleanup=next((item for item in self.automation_workflow if item['action']=='repeat_cleanup'),None)
+        if cleanup:
+            self.automation_cleanup_count.set(str(cleanup.get('count',1)))
+            self.automation_cleanup_expand.set(str(cleanup.get('amount',.6)))
+            self.automation_cleanup_flatten.set(bool(cleanup.get('flatten',False)))
+        self.sync_legacy_automation_steps()
+
+    def sync_legacy_automation_steps(self):
+        for action,var in self.automation_steps.items():
+            var.set(action=='recognize' or any(
+                item['action']==action and (self.automation_step_vars[item['id']].get() if item['id'] in self.automation_step_vars else item.get('enabled',True))
+                for item in self.automation_workflow))
+
+    def refresh_automation_steps(self):
+        rows=self.automation_sequence_rows
+        for child in rows.winfo_children():child.destroy()
+        control_placed=False
+
+        def add_review_controls():
+            nonlocal control_placed
+            if control_placed:return
+            control_placed=True
+            ttk.Checkbutton(rows,text='Controllo: pausa dopo tutte le selezioni',variable=self.automation_control).pack(anchor='w',pady=(4,2))
+            self.continue_button=ttk.Button(rows,text='Continua dalle selezioni',command=self.continue_automation)
+            self.continue_button.pack(fill='x',pady=(0,5))
+
+        steps_by_id={item['id']:item for item in self.automation_workflow}
+        for index,step_id in enumerate(self.automation_step_order):
+            step=steps_by_id[step_id];action=step['action']
+            line=ttk.Frame(rows);line.pack(fill='x',pady=2)
+            ttk.Checkbutton(line,text=f'{index+1}. {STEP_LABELS[action]}',variable=self.automation_step_vars[step_id],state='disabled' if action=='recognize' else 'normal',command=self.sync_legacy_automation_steps).pack(side='left',anchor='w',fill='x',expand=True)
+            if action=='delete':
+                ttk.Label(line,text='Canc').pack(side='left',padx=(3,2))
+                ttk.Spinbox(line,from_=1,to=100,textvariable=self.automation_step_counts[step_id],width=5).pack(side='left',padx=(0,3))
+            elif action in ('expand','contract'):
+                ttk.Spinbox(line,from_=0,to=200,increment=.1,textvariable=self.automation_expand,width=6).pack(side='left',padx=(3,2))
+                ttk.Label(line,text='px').pack(side='left')
+            elif action=='feather':
+                ttk.Spinbox(line,from_=0,to=100,increment=.1,textvariable=self.automation_step_amounts[step_id],width=6).pack(side='left',padx=(3,2))
+                ttk.Label(line,text='px').pack(side='left')
+            can_move_up=index>1 and action!='recognize'
+            can_move_down=index<len(self.automation_step_order)-1 and action!='recognize'
+            ttk.Button(line,text='↑',width=2,command=lambda i=index:self.move_automation_step(i,-1),state='normal' if can_move_up else 'disabled').pack(side='left',padx=(4,1))
+            ttk.Button(line,text='↓',width=2,command=lambda i=index:self.move_automation_step(i,1),state='normal' if can_move_down else 'disabled').pack(side='left',padx=1)
+            ttk.Button(line,text='−',width=2,command=lambda i=index:self.remove_automation_step(i),state='disabled' if action=='recognize' else 'normal').pack(side='left',padx=(1,0))
+            if action=='recognize':add_review_controls()
+            elif action=='expand' or action=='contract':
+                ttk.Checkbutton(rows,text='Appiattisci percentuali quando espandi/riduci',variable=self.selection_flatten).pack(anchor='w',padx=(18,0),pady=(0,3))
+            elif action=='repeat_cleanup':
+                ttk.Checkbutton(rows,text='Appiattisci selezione in questi cicli',variable=self.automation_cleanup_flatten).pack(anchor='w',padx=(18,0),pady=2)
+                options=ttk.Frame(rows);options.pack(fill='x',padx=(18,0),pady=(0,3))
+                ttk.Label(options,text='Espansione/ciclo').pack(side='left')
+                ttk.Spinbox(options,from_=0,to=200,increment=.1,textvariable=self.automation_cleanup_expand,width=6).pack(side='left',padx=(3,8))
+                ttk.Label(options,text='Cicli').pack(side='left')
+                ttk.Spinbox(options,from_=1,to=100,textvariable=self.automation_cleanup_count,width=5).pack(side='left',padx=3)
+                ttk.Label(rows,text='Ogni ciclo espande la selezione attuale e cancella una volta.',wraplength=275).pack(anchor='w',padx=(18,0),pady=(0,3))
+        if not control_placed:add_review_controls()
+        choices={STEP_LABELS[key]:key for key in STEP_KEYS if key!='recognize'}
+        addrow=ttk.Frame(rows);addrow.pack(fill='x',pady=(6,2))
+        ttk.Label(addrow,text='Aggiungi').pack(side='left',padx=(0,4))
+        self.automation_add_step_combo=ttk.Combobox(addrow,textvariable=self.automation_add_step_key,values=list(choices),state='readonly',width=22)
+        self.automation_add_step_combo.pack(side='left',fill='x',expand=True)
+        ttk.Button(addrow,text='+',width=3,command=lambda mapping=choices:self.add_automation_step(mapping)).pack(side='left',padx=(4,0))
+        positionrow=ttk.Frame(rows);positionrow.pack(fill='x',pady=(2,0))
+        ttk.Label(positionrow,text='Inserisci alla posizione').pack(side='left')
+        self.automation_add_position=tk.StringVar(value=str(len(self.automation_step_order)+1))
+        ttk.Spinbox(positionrow,from_=2,to=max(2,len(self.automation_step_order)+1),textvariable=self.automation_add_position,width=5).pack(side='left',padx=5)
+
+    def add_automation_step(self,choices):
+        action=choices.get(self.automation_add_step_key.get())
+        if action is None:return
+        used={item['id'] for item in self.automation_workflow};number=1;identifier=f'{action}_{number}'
+        while identifier in used:number+=1;identifier=f'{action}_{number}'
+        item={'id':identifier,'action':action,'enabled':True}
+        if action=='delete':item['count']=1
+        elif action=='feather':item['amount']=1.0
+        elif action=='repeat_cleanup':item.update(count=1,amount=.6,flatten=False)
+        try:position=max(2,min(len(self.automation_step_order)+1,int(self.automation_add_position.get())))
+        except ValueError:position=len(self.automation_step_order)+1
+        insertion=position-1
+        self.automation_workflow.insert(insertion,item);self.automation_step_order.insert(insertion,identifier)
+        self.automation_step_vars[identifier]=tk.BooleanVar(value=True)
+        if action=='delete':self.automation_step_counts[identifier]=tk.StringVar(value='1')
+        if action=='feather':self.automation_step_amounts[identifier]=tk.StringVar(value='1.0')
+        self.automation_add_step_key.set('');self.sync_legacy_automation_steps();self.refresh_automation_steps()
+
+    def remove_automation_step(self,index):
+        if not 0<=index<len(self.automation_step_order):return
+        step_id=self.automation_step_order[index]
+        if step_id=='recognize':return
+        self.automation_step_order.pop(index);self.automation_workflow=[item for item in self.automation_workflow if item['id']!=step_id]
+        self.automation_step_vars.pop(step_id,None);self.automation_step_counts.pop(step_id,None);self.automation_step_amounts.pop(step_id,None)
+        self.sync_legacy_automation_steps();self.refresh_automation_steps()
+
+    def move_automation_step(self,index,direction):
+        self.automation_step_order=move_step(self.automation_step_order,index,direction)
+        by_id={item['id']:item for item in self.automation_workflow}
+        self.automation_workflow=[by_id[step_id] for step_id in self.automation_step_order]
+        self.refresh_automation_steps()
+
     def automation_parameters(self):
         import math
         expand=float(self.automation_expand.get().replace(',','.'))
         if not math.isfinite(expand) or not 0<=expand<=200: raise ValueError('Espansione da 0 a 200 pixel.')
         low,high,edge,feather,width,transparency=self.params()
         if not (0<=low<high<=255 and -5<=edge<=5 and 0<=feather<=3 and 0<=width<=20 and 0<=transparency<=100): raise ValueError('Parametri della maschera non validi.')
-        first_count=int(self.automation_first_count.get());second_count=int(self.automation_second_count.get())
-        if not (1<=first_count<=100 and 1<=second_count<=100): raise ValueError('Numero Canc: da 1 a 100 per fase.')
         cleanup_count,cleanup_expand=cleanup_parameters(dict(cleanup_count=self.automation_cleanup_count.get(),cleanup_expand=self.automation_cleanup_expand.get()))
-        return dict(cleanup_flatten=self.automation_cleanup_flatten.get(),cleanup_count=cleanup_count,cleanup_expand=cleanup_expand,selection_flatten=self.selection_flatten.get(),independent_selection=self.independent_selection.get(),control=self.automation_control.get(),crop_content=self.automation_crop.get(),export=self.automation_export.get(),version=4,model='inspyrenet-onnx',first_count=first_count,second_count=second_count,expand=expand,steps={key:var.get() for key,var in self.automation_steps.items()},mask=list(self.params()),clean=self.clean.get())
+        workflow=[]
+        for item in self.automation_workflow:
+            current=dict(item,enabled=self.automation_step_vars[item['id']].get())
+            if item['action']=='delete':
+                count=int(self.automation_step_counts[item['id']].get())
+                if not 1<=count<=100:raise ValueError('Numero Canc: da 1 a 100 per passaggio.')
+                current['count']=count
+            elif item['action']=='feather':
+                amount=float(self.automation_step_amounts[item['id']].get().replace(',','.'))
+                if not math.isfinite(amount) or not 0<=amount<=100:raise ValueError('Sfumatura: da 0 a 100 pixel.')
+                current['amount']=amount
+            elif item['action']=='repeat_cleanup':current.update(count=cleanup_count,amount=cleanup_expand,flatten=self.automation_cleanup_flatten.get())
+            workflow.append(current)
+        steps={key:any(item['action']==key and item['enabled'] for item in workflow) for key in STEP_KEYS}
+        delete_counts=[item['count'] for item in workflow if item['action']=='delete']
+        return dict(cleanup_flatten=self.automation_cleanup_flatten.get(),cleanup_count=cleanup_count,cleanup_expand=cleanup_expand,selection_flatten=self.selection_flatten.get(),independent_selection=self.independent_selection.get(),control=self.automation_control.get(),crop_content=self.automation_crop.get(),export=self.automation_export.get(),version=6,model='inspyrenet-onnx',first_count=delete_counts[0] if delete_counts else 3,second_count=delete_counts[1] if len(delete_counts)>1 else 1,expand=expand,steps=steps,workflow=workflow,step_order=[item['id'] for item in workflow],mask=list(self.params()),clean=self.clean.get())
 
     def reset_automation(self):
         if self.busy:return
@@ -3765,7 +3904,7 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         def worker():
             raw_mask,selected,pixels,count=automate_layer(layer,size,self.engine,settings,initial_selection)
             steps=settings['steps']
-            return ('automation',raw_mask,selected,pixels,layer.identity,count,steps['delete_first'] or steps['delete_second'] or steps.get('repeat_cleanup',False),settings['export'],settings['crop_content'])
+            return ('automation',raw_mask,selected,pixels,layer.identity,count,steps.get('delete',False) or steps.get('repeat_cleanup',False),settings['export'],settings['crop_content'])
         self.run_job(worker,'Automazione InSPyReNet: prima cancellazione → selezione dal livello → bordo → seconda cancellazione…')
 
     def recognize(self):
@@ -3815,7 +3954,7 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
                 else:label=value;percent=None
                 self.update_operation_progress(label,percent)
                 self.status.set(str(label));self.schedule_poll(16 if self.busy else 100);return
-            self.busy=False;self.progress.stop()
+            self.busy=False
             self.phase_progress['value']=100 if kind!='error' else 0
             self.progress_text.set('100%' if kind!='error' else 'ERR')
             if self.progress_hide_after is not None:
@@ -3829,7 +3968,11 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
                 self.document_tabs.job_failed()
                 if isinstance(value,VideoBatchInterrupted):self.video_resume=value.context
                 if isinstance(value,ImageBatchInterrupted):self.folder_interrupted(value)
-                self.status.set(str(value));messagebox.showerror('Operazione non completata',str(value))
+                self.status.set(str(value))
+                if isinstance(value,MissingComponentError):
+                    self.open_component_manager(value.component_id)
+                else:
+                    messagebox.showerror('Operazione non completata',str(value),parent=self.root)
             elif value[0]=='transform_apply':
                 _,state_id,document_id,revision,identity,snapshot,candidate,selected,_bounds=value
                 self.finish_free_transform_apply(state_id,document_id,revision,identity,
@@ -4980,9 +5123,10 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         for group,tools in self.tool_option_sections: group.pack_forget()
         for group,tools in self.tool_option_sections:
             if self.tool.get() in tools: group.pack(fill='x',pady=5,before=self.properties_common)
-        if (is_lasso_tool(self.tool.get()) or self.tool.get() in ('Seleziona livelli con riquadro',COLOR_INTENSITY_TOOL)): self.select_panel('Selezione')
+        if (is_lasso_tool(self.tool.get()) or self.tool.get() in ('Seleziona livelli con riquadro','Sposta selezione','Sposta pixel selezionati',COLOR_INTENSITY_TOOL)): self.select_panel('Selezione')
         elif self.tool.get() in ('Ritaglia','Pennello','Gomma','Riempi','Timbro clone','Contagocce') or is_wand_tool(self.tool.get()): self.select_panel('Proprietà')
-        self.canvas.configure(cursor='crosshair' if self.tool.get()==COLOR_INTENSITY_TOOL else '')
+        self.canvas.configure(cursor=('fleur' if self.tool.get() in ('Sposta selezione','Sposta pixel selezionati') else
+                                      'crosshair' if self.tool.get()==COLOR_INTENSITY_TOOL else ''))
         if self.tool.get()=='Ritaglia' and self.doc is not None and self.crop_rect is None: self.crop_rect=(0,0,*self.doc.size)
         self.render();self.refresh_tool_button_states()
 
@@ -5676,12 +5820,8 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
             width=right-left
             if width<42:
                 frame.place_forget();return
-            show_activity=width>=118
-            if show_activity:
-                if not self.progress.winfo_manager():self.progress.pack(side='right')
-            else:self.progress.pack_forget()
             self.commandbar_progress_label.configure(width=4 if width>=82 else 3)
-            reserved=self.commandbar_progress_label.winfo_reqwidth()+10+(26 if show_activity else 0)
+            reserved=self.commandbar_progress_label.winfo_reqwidth()+10
             self.phase_progress.configure(length=max(22,width-reserved))
             frame.place(x=left,y=max(1,(self.command_bar.winfo_height()-26)//2),
                         width=width,height=26)
@@ -7171,6 +7311,30 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         p=self.point(e,bounded=tool not in ('Sposta livello','Ritaglia') and not is_lasso_tool(tool))
         if p is None: return
         if self.canvas_auto_select.get() and tool in ('Naviga','Sposta livello'): self.pick_canvas_layer(p,add=bool(e.state&4))
+        if tool=='Sposta selezione':
+            if not self.finish_selection():return
+            self.sync_independent_selection()
+            if self.doc.selection is None:
+                self.status.set('Crea prima una selezione da spostare.');return
+            self.auto_selection=False
+            source,offset=self.doc.selection_extent()
+            self.selection_move_state={'document':self.doc,'source':source,'source_offset':offset,
+                'start':p,'identity':self.doc.layer.identity,'checkpoint':False,'moved':False}
+            self.status.set('Trascina per spostare la selezione. I pixel dell’immagine restano fermi.')
+            return
+        if tool=='Sposta pixel selezionati':
+            if not self.finish_selection():return
+            self.sync_independent_selection()
+            if self.doc.selection is None:
+                self.status.set('Crea prima una selezione di pixel da spostare.');return
+            source,offset=self.doc.selection_extent();layer=self.doc.layer
+            self.pixel_move_state={'document':self.doc,'identity':layer.identity,'start':p,
+                'source':source,'source_offset':offset,'base_pixels':layer.pixels,
+                'base_origin':(layer.x,layer.y),'checkpoint':False,'moved':False,
+                'last_delta':(0,0),'empty_notified':False}
+            self.auto_selection=False
+            self.status.set('Trascina per tagliare e spostare i pixel selezionati. I pixel restano nel livello anche fuori dalla tela.')
+            return
         if tool=='Seleziona livelli con riquadro':
             self.layer_marquee=(p,p,bool(e.state&4));self.render();return
         if tool=='Ritaglia':
@@ -7266,6 +7430,45 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
             local=(point[0]-self.doc.layer.x,point[1]-self.doc.layer.y)
             self.puppet_drag_to(local,self.scale)
             return
+        if self.selection_move_state is not None:
+            state=self.selection_move_state
+            if self.doc is not state['document'] or self.doc.layer.identity!=state['identity']:
+                self.selection_move_state=None;return
+            point=self.point(e,bounded=False)
+            if point is None:return
+            dx=round(point[0]-state['start'][0]);dy=round(point[1]-state['start'][1])
+            try:
+                changed=self.doc.translate_selection(dx,dy,source=state['source'],
+                    source_offset=state['source_offset'],checkpoint=not state['checkpoint'])
+            except ValueError as error:
+                self.status.set(str(error));self.selection_move_state=None;return
+            if changed:
+                state['checkpoint']=True;state['moved']=True
+                self.cursor_position=(e.x,e.y);self.schedule()
+            return
+        if self.pixel_move_state is not None:
+            state=self.pixel_move_state
+            if self.doc is not state['document'] or self.doc.layer.identity!=state['identity']:
+                self.pixel_move_state=None;return
+            point=self.point(e,bounded=False)
+            if point is None:return
+            dx=round(point[0]-state['start'][0]);dy=round(point[1]-state['start'][1])
+            if (dx,dy)==state['last_delta']:return
+            try:
+                changed=self.doc.move_selected_pixels(dx,dy,state['source'],state['source_offset'],
+                    state['base_pixels'],state['base_origin'],checkpoint=not state['checkpoint'])
+                if changed:
+                    self.doc.translate_selection(dx,dy,source=state['source'],
+                        source_offset=state['source_offset'],checkpoint=False)
+            except ValueError as error:
+                self.status.set(str(error));return
+            if changed:
+                state['checkpoint']=True;state['moved']=True;state['last_delta']=(dx,dy)
+                self.cursor_position=(e.x,e.y);self.schedule()
+            elif not state['empty_notified']:
+                state['empty_notified']=True
+                self.status.set('La selezione non copre pixel visibili del livello attivo.')
+            return
         if self.free_transform_state is not None:
             self.free_transform_drag(e);return
         if self.lasso_edit_suppress:return
@@ -7330,6 +7533,21 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         self.draw_ruler_snap_feedback()
         if self.guide_drag_state is not None:
             self.guide_drag_release(e);return 'break'
+        if self.pixel_move_state is not None:
+            state=self.pixel_move_state;self.pixel_move_state=None
+            if state['moved'] and self.doc is state['document']:
+                self.sync_independent_selection();self.doc.selection_maps=self.selection_maps
+                self.edit_history.record();self.refresh_layers();self.schedule()
+                self.status.set('Pixel selezionati spostati; i pixel fuori tela restano nel livello. Ctrl+Z annulla.')
+            return
+        if self.selection_move_state is not None:
+            state=self.selection_move_state;self.selection_move_state=None
+            if state['moved'] and self.doc is state['document']:
+                self.sync_independent_selection()
+                self.doc.selection_maps=self.selection_maps
+                self.edit_history.record();self.schedule()
+                self.status.set('Selezione spostata; contenuto immagine invariato. Ctrl+Z annulla.')
+            return
         if self.clone_stroke is not None:self.clone_stroke=None;return
         if self.puppet is not None:
             point=self.point(e,bounded=False) if self.doc is not None else None
@@ -7392,12 +7610,14 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         mode=self.wand_modifier(event.state)
         try:
             tolerance=self.wand_tolerance.get();contiguous=self.wand_contiguous.get()
-            signature=(point,mode,tolerance,contiguous,self.doc.revision,id(self.doc.selection))
+            feather=max(0.0,float(self.selection_feather.get())) if self.selection_feather_wand.get() else 0.0
+            signature=(point,mode,tolerance,contiguous,feather,self.doc.revision,id(self.doc.selection))
             if signature==stroke.get('last_signature'): return
             operation='add' if mode=='replace' and stroke['started'] else mode
-            changed=self.doc.magic_selection(point,tolerance,contiguous,operation,checkpoint=not stroke['changed'])
+            changed=self.doc.magic_selection(point,tolerance,contiguous,operation,
+                checkpoint=not stroke['changed'],feather=feather)
             stroke['last']=now;stroke['started']=True
-            stroke['last_signature']=(point,mode,tolerance,contiguous,self.doc.revision,id(self.doc.selection))
+            stroke['last_signature']=(point,mode,tolerance,contiguous,feather,self.doc.revision,id(self.doc.selection))
             if changed:
                 stroke['changed']=True;self.schedule()
                 self.status.set('Bacchetta: trascina per altre aree. Alt/+ aggiunge, Ctrl sottrae; Ctrl+Z annulla il trascinamento.')
@@ -7407,9 +7627,11 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         self.lasso_angle_drag=None
         if self.doc is None or self.busy or not self.lasso_points: return
         if len(self.lasso_points)<3: self.status.set('Servono almeno tre punti per il laccio.');return
-        try: strength=max(1,min(100,int(self.lasso_strength.get())))
+        try:
+            strength=max(1,min(100,int(self.lasso_strength.get())))
+            feather=max(0.0,float(self.selection_feather.get())) if self.selection_feather_lasso.get() else 0.0
         except (ValueError,tk.TclError):
-            self.status.set('Intensità laccio: inserisci un numero da 1 a 100%.');return
+            self.status.set('Controlla l’intensità e la sfumatura del laccio.');return
         if self.lasso_mode=='subtract' and self.doc.selection is None:
             self.status.set('Per sottrarre crea prima una selezione.');self.lasso_points=[];self.render();return
         antialias=self.selection_antialias.get()
@@ -7426,6 +7648,12 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
             else:
                 patch=polygon.crop(bounds).point(curve)
                 polygon.paste(patch,bounds[:2])
+        if feather>0:
+            polygon,bounds=_feather_mask_patch(polygon,bounds,self.doc.size,feather)
+            if not crop_polygon:
+                full_polygon=Image.new('L',self.doc.size,0)
+                if bounds is not None:full_polygon.paste(polygon,bounds[:2])
+                polygon=full_polygon
         points=list(self.lasso_points);mode=self.lasso_mode
         point_history=[entry for entry in self.lasso_history if entry[:2]==(id(self.doc),self.doc.revision)]
         self.doc.checkpoint_selection()

@@ -10,10 +10,12 @@ import tempfile
 import threading
 import time
 import uuid
+import webbrowser
 from PIL import Image, ImageOps, ImageTk
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
-from app_paths import cache_dir, user_config_path
+from app_paths import cache_dir, model_dir, user_config_path
+import external_components
 
 ROOT = Path(__file__).resolve().parent
 CONFIG = user_config_path('generation_config.json', legacy_path=ROOT / 'generation_config.json')
@@ -23,13 +25,20 @@ CATALOG = Path(os.environ.get('AUTOMAZIONEHC_AI_CATALOG')
 
 PROFILES = {
     'SD 1.5': {'kind': 'sd', 'id': 'sd15', 'steps': '20', 'cfg': '7', 'multiple': 64,
-               'guide': 'SD 1.5 usa la composizione iniziale e la percentuale di trasformazione.'},
+               'guide': 'SD 1.5 usa la composizione iniziale e la percentuale di trasformazione.',
+               'license_url': 'https://huggingface.co/spaces/CompVis/stable-diffusion-license',
+               'license_note': 'CreativeML OpenRAIL-M: include restrizioni d’uso anche se il modello consente impieghi commerciali.'},
     'FLUX.2 Klein 4B': {'kind': 'flux', 'id': 'flux2_klein_4b', 'steps': '4', 'cfg': '1', 'multiple': 64,
-                        'guide': 'Descrivi chiaramente soggetto, stile, inquadratura e dettagli. Con immagine usa una breve istruzione di modifica.'},
+                        'guide': 'Descrivi chiaramente soggetto, stile, inquadratura e dettagli. Con immagine usa una breve istruzione di modifica.',
+                        'license_url': 'https://huggingface.co/black-forest-labs/FLUX.2-klein-4B'},
     'FLUX.3 Image Klein': {'kind': 'flux3', 'id': 'flux3_image_klein', 'steps': '16', 'cfg': '1', 'multiple': 64,
-                           'guide': 'Scrivi una didascalia completa: soggetto, ambiente, composizione, luce, stile, colori e dettagli. Evita prompt brevi; non viene scaricato alcun riscrittore.'},
+                           'guide': 'Scrivi una didascalia completa: soggetto, ambiente, composizione, luce, stile, colori e dettagli. Evita prompt brevi; non viene scaricato alcun riscrittore.',
+                           'license_url': 'https://huggingface.co/black-forest-labs/flux-3-image-klein',
+                           'license_note': 'FLUX Kommunity License: uso non commerciale; output commerciali consentiti solo agli utenti qualificati con ricavi annualizzati lordi sotto 5 milioni USD, alle condizioni della licenza.'},
     'Qwen-Image 2.1': {'kind': 'qwen', 'id': 'qwen_image_21', 'steps': '40', 'cfg': '6', 'multiple': 32,
-                       'guide': 'Modello più pesante: su 16 GB di RAM può esaurire la memoria anche con offload. Descrivi la scena in dettaglio. Per immagini trasparenti in PNG, inizia con: “This is an RGBA image with transparency.” e descrivi il soggetto e lo sfondo trasparente.'},
+                       'guide': 'Modello più pesante: su 16 GB di RAM può esaurire la memoria anche con offload. Descrivi la scena in dettaglio. Per immagini trasparenti in PNG, inizia con: “This is an RGBA image with transparency.” e descrivi il soggetto e lo sfondo trasparente.',
+                       'license_url': 'https://huggingface.co/Qwen/Qwen-Image-2.1/blob/main/LICENSE',
+                       'license_note': 'Qwen Research License: uso non commerciale; per uso commerciale serve una licenza separata. Il profilo non è installabile dal catalogo release.'},
 }
 PATH_KEYS = ('executable', 'model', 'llm', 'vae', 'llm_vision')
 
@@ -39,13 +48,16 @@ def load_profile_catalog(path=CATALOG):
     try:
         catalog = json.loads(Path(path).read_text(encoding='utf-8'))
     except (OSError, ValueError, TypeError):
-        return {}
-    if not isinstance(catalog, dict) or not isinstance(catalog.get('profiles', []), list):
-        return {}
+        catalog = {}
+    if not isinstance(catalog, dict):
+        catalog = {}
+    items = catalog.get('profiles', [])
+    if not isinstance(items, list):
+        items = []
     try:
         root = Path(catalog.get('target_root') or Path(path).parent)
     except (TypeError, ValueError):
-        return {}
+        root = Path(path).parent
     def installed_path(value):
         if not isinstance(value, str) or not value:
             return ''
@@ -56,7 +68,7 @@ def load_profile_catalog(path=CATALOG):
         return str(candidate if candidate.is_absolute() else root / candidate)
     installed_engine = root / 'engine' / 'sd-cli.exe'
     result = {}
-    for item in catalog.get('profiles', []):
+    for item in items:
         if not isinstance(item, dict) or not item.get('id'):
             continue
         status = item.get('status', 'unknown')
@@ -75,6 +87,71 @@ def load_profile_catalog(path=CATALOG):
             'tested': bool(item.get('tested', False)),
             'license_note': item.get('license_acceptance_required') or item.get('license_review_required', ''),
         }
+    # Managed FLUX.2 files live in the per-user model folder. Keep paths derived
+    # from the pinned component catalog so users do not have to browse for each file.
+    try:
+        component_root = model_dir()
+        managed_ids = {
+            'model': 'generation-flux2-klein-4b',
+            'llm': 'generation-qwen3-4b',
+            'vae': 'generation-flux2-vae',
+        }
+        model_paths = {
+            key: external_components.component_path(component_id, component_root)
+            for key, component_id in managed_ids.items()
+        }
+        engine_id = 'generation-engine-vulkan'
+        engine_root = external_components.component_path(engine_id, component_root)
+        engine_files = sorted(engine_root.rglob('sd-cli.exe')) if engine_root.is_dir() else []
+        executable = engine_files[0] if engine_files else None
+        ready = bool(
+            executable and executable.is_file()
+            and all(external_components.component_status(component_id, component_root) == 'installed'
+                    for component_id in (*managed_ids.values(), engine_id))
+        )
+        result['flux2_klein_4b'] = {
+            'paths': {
+                'executable': str(executable) if executable else '',
+                **{key: str(value) if value.is_file() else '' for key, value in model_paths.items()},
+                'llm_vision': '',
+            },
+            'runtime': {'steps': 4, 'cfg_scale': 1},
+            'status': 'files_verified_untested' if ready else 'incomplete',
+            'test_state': 'not_run',
+            'tested': False,
+            'license_note': (
+                'FLUX.2 Klein 4B, Qwen3 4B e i file gestiti sono indicati con licenza Apache-2.0. '
+                'Verifica inferenza ancora da eseguire su questo PC.'
+            ),
+        }
+        sd15_model_id = 'generation-sd15'
+        sd15_model = external_components.component_path(sd15_model_id, component_root)
+        sd15_engine_id = 'generation-engine-vulkan'
+        sd15_engine_root = external_components.component_path(sd15_engine_id, component_root)
+        sd15_engine_files = sorted(sd15_engine_root.rglob('sd-cli.exe')) if sd15_engine_root.is_dir() else []
+        sd15_executable = sd15_engine_files[0] if sd15_engine_files else None
+        sd15_ready = bool(
+            sd15_executable and sd15_executable.is_file() and sd15_model.is_file()
+            and external_components.component_status(sd15_model_id, component_root) == 'installed'
+            and external_components.component_status(sd15_engine_id, component_root) == 'installed'
+        )
+        result['sd15'] = {
+            'paths': {
+                'executable': str(sd15_executable) if sd15_executable else '',
+                'model': str(sd15_model) if sd15_model.is_file() else '',
+                'llm': '', 'vae': '', 'llm_vision': '',
+            },
+            'runtime': {'steps': 20, 'cfg_scale': 7},
+            'status': 'files_verified_untested' if sd15_ready else 'incomplete',
+            'test_state': 'not_run',
+            'tested': False,
+            'license_note': (
+                'Stable Diffusion 1.5 usa la CreativeML OpenRAIL-M. Leggi i termini e le restrizioni '
+                'della licenza prima dell’uso; modello ed esecuzione non sono ancora testati su un PC pulito.'
+            ),
+        }
+    except (KeyError, ValueError, OSError):
+        pass
     return result
 
 
@@ -329,7 +406,7 @@ class GenerationDialog:
     def __init__(self, studio):
         self.studio = studio
         self.window = tk.Toplevel(studio.root)
-        self.window.title('Generatore locale — opzionale')
+        self.window.title('Genera o trasforma immagine — IA locale')
         self.window.transient(studio.root)
         self.window.grab_set()
         self.window.protocol('WM_DELETE_WINDOW', self.close)
@@ -340,6 +417,11 @@ class GenerationDialog:
         self.source = None
         self.profile_configs = {}
         self.catalog_profiles = load_profile_catalog()
+        catalog_default = (
+            'FLUX.2 Klein 4B'
+            if self.catalog_profiles.get('flux2_klein_4b', {}).get('status') == 'files_verified_untested'
+            else 'SD 1.5'
+        )
         try:
             saved = json.loads(CONFIG.read_text(encoding='utf-8'))
         except (OSError, ValueError):
@@ -354,13 +436,14 @@ class GenerationDialog:
         self.frame.pack(fill='both', expand=True)
         frame = self.frame
         ttk.Label(frame, text='Genera da testo oppure trasforma un’immagine', font=('Segoe UI', 12, 'bold')).pack(anchor='w')
+        ttk.Label(frame, text='Avviso: le IA generative non sono ancora state testate a fondo e potrebbero avere dei problemi.', wraplength=700).pack(anchor='w', pady=(4, 6))
         ttk.Label(frame, text='Funzione opzionale: nessun download automatico. L’editor funziona anche senza modelli.', wraplength=700).pack(anchor='w', pady=5)
         self.mode = tk.StringVar(value='Da testo')
         ttk.Combobox(frame, textvariable=self.mode, values=['Da testo', 'Trasforma immagine'], state='readonly').pack(fill='x')
         profile_row = ttk.Frame(frame)
         profile_row.pack(fill='x', pady=(8, 2))
         ttk.Label(profile_row, text='Modello').pack(side='left')
-        self.profile = tk.StringVar(value=saved.get('selected_profile', 'SD 1.5'))
+        self.profile = tk.StringVar(value=saved.get('selected_profile', catalog_default))
         if self.profile.get() not in PROFILES: self.profile.set('SD 1.5')
         ttk.Combobox(profile_row, textvariable=self.profile, values=list(PROFILES), state='readonly', width=28).pack(side='left', padx=8)
         self.profile.trace_add('write', self.profile_changed)
@@ -418,6 +501,8 @@ class GenerationDialog:
         self.insert_button = ttk.Button(controls, text='Aggiungi come nuovo livello', command=self.insert, state='disabled')
         self.insert_button.pack(side='left')
         ttk.Button(controls, text='Cronologia…', command=self.open_history).pack(side='left', padx=5)
+        self.license_button = ttk.Button(controls, text='Licenza profilo', command=self.open_profile_license)
+        self.license_button.pack(side='left', padx=5)
         ttk.Button(controls, text='Chiudi', command=self.close).pack(side='right')
         self.status = tk.StringVar(value='Non configurato: seleziona motore e modelli solo se vuoi usare il generatore.')
         ttk.Label(frame, textvariable=self.status, wraplength=720).pack(anchor='w', pady=5)
@@ -441,6 +526,7 @@ class GenerationDialog:
         for key in PATH_KEYS:
             self.paths[key].set(self.paths_for_profile(profile).get(key, ''))
         spec = PROFILES.get(profile, PROFILES['SD 1.5'])
+        self.license_button.configure(state='normal' if spec.get('license_url') else 'disabled')
         catalog_profile = self.catalog_profiles.get(spec['id'], {})
         runtime = catalog_profile.get('runtime', {})
         for key, default, runtime_key in [('steps', spec['steps'], 'steps'), ('cfg', spec['cfg'], 'cfg_scale')]:
@@ -471,7 +557,22 @@ class GenerationDialog:
             note = catalog_profile.get('license_note', '')
             self.profile_status.set(state_text + ((' ' + note) if note else ''))
         else:
-            self.profile_status.set('Catalogo E: non disponibile per questo profilo; puoi inserire i percorsi manualmente.')
+            note = spec.get('license_note', '')
+            self.profile_status.set(
+                'Catalogo installazione non disponibile per questo profilo; puoi inserire i percorsi manualmente.'
+                + ((' ' + note) if note else '')
+            )
+
+    def open_profile_license(self):
+        spec = PROFILES.get(self.profile.get(), {})
+        url = spec.get('license_url')
+        if not url:
+            return
+        try:
+            if not webbrowser.open(url):
+                raise RuntimeError('Windows non ha trovato un browser disponibile.')
+        except Exception as error:
+            messagebox.showerror('Licenza modello', str(error), parent=self.window)
 
     def paths_for_profile(self, profile):
         spec = PROFILES.get(profile)

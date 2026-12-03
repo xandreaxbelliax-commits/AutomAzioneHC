@@ -2,6 +2,8 @@
 from pathlib import Path
 import json,time,uuid
 import os
+import shutil
+import sys
 from concurrent.futures import FIRST_COMPLETED,ThreadPoolExecutor,wait
 from PIL import Image
 import imageio_ffmpeg
@@ -11,7 +13,37 @@ from automation import automate_layer
 LOSSLESS_PNG_COMPRESS_LEVEL=3
 VIDEO_FRAME_COMPRESS_LEVEL=LOSSLESS_PNG_COMPRESS_LEVEL
 
+def configure_video_ffmpeg():
+    configured=os.environ.get('IMAGEIO_FFMPEG_EXE','').strip()
+    if configured:
+        executable=Path(configured).expanduser()
+        if not executable.is_file():
+            raise RuntimeError(f'Il percorso FFmpeg configurato non esiste: {executable}')
+        return executable
+
+    from external_components import MissingComponentError,component_path,component_status
+    status=component_status('ffmpeg-lgpl')
+    if status=='installed':
+        root=component_path('ffmpeg-lgpl').resolve()
+        for executable in root.rglob('ffmpeg.exe'):
+            resolved=executable.resolve()
+            if executable.is_file() and not executable.is_symlink() and resolved.is_relative_to(root):
+                os.environ['IMAGEIO_FFMPEG_EXE']=str(resolved)
+                return resolved
+        raise MissingComponentError('ffmpeg-lgpl','Il componente FFmpeg LGPL è incompleto. Apri la scheda FFmpeg e reinstallalo.')
+    if status=='corrupt':
+        raise MissingComponentError('ffmpeg-lgpl','Il componente FFmpeg LGPL risulta danneggiato. Apri la scheda FFmpeg e reinstallalo.')
+
+    if getattr(sys,'frozen',False):
+        system_ffmpeg=shutil.which('ffmpeg.exe') or shutil.which('ffmpeg')
+        if system_ffmpeg:
+            os.environ['IMAGEIO_FFMPEG_EXE']=system_ffmpeg
+            return Path(system_ffmpeg)
+        raise MissingComponentError('ffmpeg-lgpl','Per aprire video installa FFmpeg. Ti porto alla scheda del componente.')
+    return None
+
 def extract_video(path,cache_root,stop,progress=lambda message:None):
+    configure_video_ffmpeg()
     folder=Path(cache_root)/uuid.uuid4().hex
     folder.mkdir(parents=True)
     reader=imageio_ffmpeg.read_frames(str(path),pix_fmt='rgb24')

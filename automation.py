@@ -17,32 +17,51 @@ def automate_layer(layer,size,engine,settings,initial_selection=None,prepared_ma
     layer=replace(layer)
     import numpy as np
     image=Image.new('RGBA',size,(0,0,0,0));image.alpha_composite(layer.pixels,dest=(layer.x,layer.y))
-    recognize=settings['steps'].get('recognize',True)
-    raw_mask=prepared_mask.copy() if prepared_mask is not None else (engine.predict(image,'inspyrenet-onnx','Automatica') if recognize else None)
-    mask=(prepared_mask.copy() if prepared_mask is not None else adjust_mask(raw_mask,*settings['mask'])) if (recognize or prepared_mask is not None) else (initial_selection.copy() if initial_selection is not None else image.getchannel('A'))
     document=Document(layer.pixels);document.size=size;document.layers=[layer]
     original=layer.pixels
-    steps=settings['steps']
-    document.selection=mask.copy()
-    if steps['invert_first']: document.selection=ImageOps.invert(document.selection)
-    if steps['delete_first'] and document.selection.getbbox():
-        for _ in range(settings['first_count']): document.delete()
-        if recognize and settings['clean'] and steps['invert_first']:
-            corrected=compose(image,mask,True)[0]
-            box=(layer.x,layer.y,layer.x+layer.pixels.width,layer.y+layer.pixels.height)
-            data=np.array(document.layer.pixels)
-            data[:,:,:3]=np.asarray(corrected.crop(box).convert('RGB'))
-            data[data[:,:,3]==0]=0;document.layer.pixels=Image.fromarray(data)
-    if steps['select_layer']: document.visible_selection()
-    if steps['invert_second']: document.selection=ImageOps.invert(document.selection)
-    if steps['expand_enabled'] and settings['expand']: document.resize_selection(settings['expand'],settings.get('selection_flatten',False))
-    if steps['delete_second'] and document.selection.getbbox():
-        for _ in range(settings['second_count']): document.delete()
-    if steps.get('repeat_cleanup',False):
-        repeats,amount=cleanup_parameters(settings)
-        for _ in range(repeats):
-            if amount:document.resize_selection(amount,settings.get('cleanup_flatten',settings.get('selection_flatten',False)))
-            if document.selection.getbbox():document.delete()
-            document.history.clear()  # The caller keeps one undo state for the complete automation.
+    document.selection=initial_selection.copy() if initial_selection is not None else image.getchannel('A')
+    from automation_presets import normalize_workflow
+    workflow=normalize_workflow(settings)
+    raw_mask=None;ai_mask=None;ai_source=None;ai_inverted=False
+    for step in workflow:
+        if not step.get('enabled',True):continue
+        action=step['action']
+        if action=='recognize':
+            if prepared_mask is not None:
+                raw_mask=prepared_mask.copy();mask=prepared_mask.copy()
+                ai_source=document.composite().convert('RGBA')
+            else:
+                ai_source=document.composite().convert('RGBA')
+                raw_mask=engine.predict(ai_source,'inspyrenet-onnx','Automatica')
+                mask=adjust_mask(raw_mask,*settings['mask'])
+            ai_mask=mask.copy();ai_inverted=False;document.selection=mask.copy()
+        elif action=='invert':
+            if document.selection is None:document.selection=image.getchannel('A')
+            document.selection=ImageOps.invert(document.selection)
+            if ai_mask is not None:ai_inverted=not ai_inverted
+        elif action=='delete':
+            if document.selection is not None and document.selection.getbbox():
+                for _ in range(step.get('count',1)):document.delete()
+                if raw_mask is not None and settings.get('clean') and ai_inverted and ai_source is not None:
+                    corrected=compose(ai_source,ai_mask,True)[0]
+                    box=(layer.x,layer.y,layer.x+layer.pixels.width,layer.y+layer.pixels.height)
+                    data=np.array(document.layer.pixels)
+                    data[:,:,:3]=np.asarray(corrected.crop(box).convert('RGB'))
+                    data[data[:,:,3]==0]=0;document.layer.pixels=Image.fromarray(data)
+        elif action=='select_layer':document.visible_selection()
+        elif action=='expand' and settings['expand']:
+            document.resize_selection(settings['expand'],settings.get('selection_flatten',False))
+        elif action=='contract' and settings['expand']:
+            document.resize_selection(-settings['expand'],settings.get('selection_flatten',False))
+        elif action=='feather':
+            amount=float(str(step.get('amount',1.0)).replace(',','.'))
+            if document.selection is not None and amount>0:
+                document.feather_selection(amount)
+        elif action=='repeat_cleanup':
+            repeats,amount=cleanup_parameters(dict(cleanup_count=step.get('count',1),cleanup_expand=step.get('amount',.6)))
+            for _ in range(repeats):
+                if amount:document.resize_selection(amount,step.get('flatten',False))
+                if document.selection is not None and document.selection.getbbox():document.delete()
+                document.history.clear()  # The caller keeps one undo state for the complete automation.
     count=int(np.any(np.asarray(original)!=np.asarray(document.layer.pixels),axis=2).sum())
     return raw_mask,document.selection,document.layer.pixels,count

@@ -8,6 +8,12 @@ from upscale import upscale,MODELS,MODEL_INFO,MODEL_COMPONENTS,model_available,p
 from upscale_preview import ComparePreview
 from image_limits import check_upscale_memory
 
+
+def _route_missing_model_to_component(owner, close_dialog, component_id):
+    close_dialog()
+    owner.open_component_manager(component_id)
+
+
 def apply_progress_display(progress_bar, info, text, percent=None):
     """Update a ttk-style progress bar using only measured progress values."""
     info.set(text)
@@ -51,7 +57,7 @@ class UpscaleUI:
             elif name in MODEL_COMPONENTS:
                 availability='Non installato. Apri Immagine → Gestisci componenti IA… per scaricarlo e verificarlo.'
             else:availability='Non installato. Questo modello non è ancora nel catalogo installabile della variante release.'
-            description.configure(text=f'{availability}\n{weight} • {detail}\nTutti i livelli vengono ingranditi mantenendo trasparenza e posizioni. Auto usa NVIDIA se disponibile per i modelli PyTorch; Real-ESRGAN/CUGAN usano Vulkan. I modelli pesanti sono lenti sul processore.')
+            description.configure(text=f'{availability}\n{weight} • {detail}\nTutti i livelli vengono ingranditi mantenendo trasparenza e posizioni. Auto usa NVIDIA se disponibile per i modelli PyTorch; Real-ESRGAN usa Vulkan. I modelli pesanti sono lenti sul processore.')
             f=factor.get();info.set(f'{doc.size[0]} × {doc.size[1]} → {doc.size[0]*f} × {doc.size[1]*f} pixel');state['result']=None;apply.configure(state='disabled');comparison.set_images(original,None)
         def preview(result):
             comparison.set_images(original,result)
@@ -64,8 +70,13 @@ class UpscaleUI:
             if state['running']:return
             f=factor.get();name=labels[model.get()];selected_device=device.get();selected_tile=tile.get()
             if not model_available(name):
-                message='Apri Immagine → Gestisci componenti IA… per installare questo modello.' if name in MODEL_COMPONENTS else 'Questo modello non è disponibile o non è ancora verificato per l’installazione nella variante release.'
-                messagebox.showerror('Modello non installato',message,parent=win);return
+                component_id=MODEL_COMPONENTS.get(name)
+                if component_id:
+                    _route_missing_model_to_component(self,close,component_id)
+                else:
+                    message='Questo modello non è disponibile o non è ancora verificato per l’installazione nella variante release.'
+                    messagebox.showerror('Modello non installato',message,parent=win)
+                return
             try:check_upscale_memory(doc.size,f,MODEL_INFO[name][2] or f,[layer.pixels.size for layer in doc.layers],len(self.selection_maps)+(self.doc.selection is not None))
             except ValueError as error:messagebox.showerror('Ingrandimento non disponibile',str(error),parent=win);return
             state['running']=True;state['stop'].clear();state['result']=None

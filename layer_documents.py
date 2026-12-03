@@ -6,6 +6,17 @@ import tkinter as tk
 from editor import Document,MAX_PIXELS
 from app_paths import cache_dir
 
+LAYER_TRANSFORM_COMMANDS=[('Rifletti orizzontale','flip_horizontal'),('Rifletti verticale','flip_vertical'),
+                          ('Ruota 90° orario','rotate_cw'),('Ruota 90° antiorario','rotate_ccw')]
+
+def _new_window_command(project_path):
+    project_path=str(project_path)
+    if getattr(sys,'frozen',False):
+        return [sys.executable,'--nuovo-documento',project_path]
+    executable=Path(sys.executable).with_name('pythonw.exe')
+    if not executable.exists():executable=Path(sys.executable)
+    return [str(executable),str(Path(__file__).with_name('app.py')),'--nuovo-documento',project_path]
+
 def document_from_layers(document,indices,masks):
     indices=sorted(set(indices))
     if not indices:raise ValueError('Seleziona almeno un livello.')
@@ -33,10 +44,25 @@ class LayerDocumentsUI:
         if identity not in self.selected_layer_ids:self.selected_layer_ids={identity}
         self.doc.active=self.layer_rows[row];self.layers_deselected=False
         self.sync_independent_selection();self.refresh_layer_selection();self.render()
+        indices=self.selected_layer_indices()
+        selected_count=len(indices)
         menu=tk.Menu(self.root,tearoff=False)
         menu.add_command(label='Apri in una nuova scheda',command=self.open_layers_in_tab)
-        menu.add_command(label='Apri in una nuova finestra',command=lambda:self.open_layers_in_tab(new_window=True))
-        menu.add_separator();menu.add_command(label='Duplica livelli',command=self.duplicate_layer)
+        menu.add_separator()
+        menu.add_command(label='Rinomina livello attivo',command=self.rename_layer)
+        transform_menu=tk.Menu(menu,tearoff=False)
+        for label,operation in LAYER_TRANSFORM_COMMANDS:
+            transform_menu.add_command(label=label,command=lambda value=operation:self.transform_layers(value))
+        menu.add_cascade(label='Trasforma livelli selezionati',menu=transform_menu)
+        if selected_count>1:
+            menu.add_command(label='Unisci livelli selezionati',command=self.merge_selected)
+        elif selected_count==1:
+            layer_index=indices[0]
+            menu.add_command(label='Unisci al livello sopra',command=self.merge_up,
+                             state='normal' if layer_index<len(self.doc.layers)-1 else 'disabled')
+            menu.add_command(label='Unisci al livello sotto',command=self.merge_down,
+                             state='normal' if layer_index>0 else 'disabled')
+        menu.add_separator();menu.add_command(label='Duplica livello/i',command=self.duplicate_layer)
         if hasattr(self,'layer_popup'):self.layer_popup.destroy()
         self.layer_popup=menu
         try:menu.tk_popup(event.x_root,event.y_root)
@@ -59,11 +85,9 @@ class LayerDocumentsUI:
         if new_window:
             folder=cache_dir()/'document_windows'/uuid.uuid4().hex
             folder.mkdir(parents=True);path=folder/'Livelli selezionati.scontorno'
-            executable=Path(sys.executable).with_name('pythonw.exe')
-            if not executable.exists():executable=Path(sys.executable)
             try:
                 document.save(path)
-                subprocess.Popen([str(executable),str(Path(__file__).with_name('app.py')),'--nuovo-documento',str(path)],cwd=str(Path(__file__).resolve().parent),creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+                subprocess.Popen(_new_window_command(path),cwd=str(Path(__file__).resolve().parent),creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
             except OSError as error:self.status.set('Impossibile aprire la finestra: '+str(error));return
             self.status.set('Livelli aperti insieme in una nuova finestra.');return
         def create():

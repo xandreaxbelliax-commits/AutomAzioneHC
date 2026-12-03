@@ -9,6 +9,7 @@ from PIL import Image, ImageOps
 
 import generation
 from app_paths import app_data_dir
+import external_components
 
 
 ENGINE_ROOT = app_data_dir() / "ai"
@@ -31,10 +32,21 @@ def default_settings() -> dict:
         sd_config = config
     executable = Path(sd_config.get("executable") or "")
     model = Path(sd_config.get("model") or "")
+    control_net = Path(sd_config.get("control_net") or "")
+    lcm_lora = Path(sd_config.get("lcm_lora") or "")
     if not executable.is_file():
-        executable = ENGINE_ROOT / "engine/sd-cli.exe"
+        managed_engine_root = external_components.component_path("generation-engine-vulkan")
+        managed_engines = sorted(managed_engine_root.rglob("sd-cli.exe")) if managed_engine_root.is_dir() else []
+        executable = managed_engines[0] if managed_engines else ENGINE_ROOT / "engine/sd-cli.exe"
     if not model.is_file():
-        model = ENGINE_ROOT / "sd15-q4.gguf"
+        managed_model = external_components.component_path("generation-sd15")
+        model = managed_model if managed_model.is_file() else ENGINE_ROOT / "sd15-q4.gguf"
+    if not control_net.is_file():
+        managed_control_net = external_components.component_path("generation-controlnet-canny")
+        control_net = managed_control_net if managed_control_net.is_file() else CONTROL_NET
+    if not lcm_lora.is_file():
+        managed_lcm_lora = external_components.component_path("generation-lcm-lora-sd15")
+        lcm_lora = managed_lcm_lora if managed_lcm_lora.is_file() else LCM_LORA
     settings = {
         "profile": "SD 1.5",
         "executable": str(executable),
@@ -43,8 +55,8 @@ def default_settings() -> dict:
         "prompt": "", "negative": "", "width": 512, "height": 512,
         "steps": 6, "seed": -1, "strength": 0.4, "cfg": 1,
         "sampling_method": "lcm", "offload_to_cpu": False, "low_vram": None,
-        "control_net": str(CONTROL_NET), "control_strength": 0.85,
-        "lcm_lora": str(LCM_LORA), "preserve_alpha": True,
+        "control_net": str(control_net), "control_strength": 0.85,
+        "lcm_lora": str(lcm_lora), "preserve_alpha": True,
     }
     return settings
 

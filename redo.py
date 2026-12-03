@@ -30,7 +30,7 @@ def signature(app):
 def capture(app):
     doc = app.doc
     return (doc, doc.revision, ([replace(layer) for layer in doc.layers], doc.active,
-                  doc.selection, doc.size), list(doc.history),
+                  doc.selection, doc.size, dict(getattr(doc,'_selection_overflow',{}))), list(doc.history),
             {name: clone(getattr(app, name)) for name in FIELDS if hasattr(app, name)})
 
 
@@ -68,10 +68,11 @@ def redo(app):
 def restore(app,saved):
     doc, revision, state, history, fields = saved
     if app.doc is not doc:raise ValueError('Lo stato appartiene a un altro documento.')
-    layers, doc.active, doc.selection, doc.size = state
+    layers, doc.active, doc.selection, doc.size = state[:4]
+    doc._selection_overflow=state[4] if len(state)>4 else {}
     doc.layers=[replace(layer) for layer in layers]
     doc.history = list(history)
-    doc.changed()
+    doc.changed(preserve_selection_overflow=True)
     for name, value in fields.items(): setattr(app, name, clone(value))
     app.lasso_history = [(identity, doc.revision if old_revision == revision else old_revision,
                           points, mode, selected, automatic)

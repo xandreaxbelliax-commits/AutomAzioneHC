@@ -78,9 +78,12 @@ class DocumentTabs:
 
     def capture(self):
         app=self.app;history=app.edit_history
+        try:workflow=app.automation_parameters()['workflow']
+        except (ValueError,TypeError,KeyError):workflow=clone(app.automation_workflow)
         return dict(values={name:clone(getattr(app,name)) for name in ATTRS if hasattr(app,name)},
                     variables={name:getattr(app,name).get() for name in VARS},
                     steps={name:var.get() for name,var in app.automation_steps.items()},
+                    workflow=workflow,
                     history=(list(history.states),history.index,history.document,list(history.snapshots)),
                     video_selection=[app.video_rows[row] for row in app.video_list.curselection() if row<len(app.video_rows)],
                     viewport=(app.canvas.cget('scrollregion'),app.canvas.xview()[0],app.canvas.yview()[0]))
@@ -99,7 +102,8 @@ class DocumentTabs:
         app=self.app;history=app.edit_history
         app.cancel_puppet_session(redraw=False)
         sticky={name:getattr(app,name).get() for name in VARS if (name.startswith('automation_') or name in ('independent_selection','selection_flatten','clean','low','high','edge','feather','border_width','border_transparency'))} if app.preset_selected.get() else {}
-        sticky_steps={name:var.get() for name,var in app.automation_steps.items()} if sticky else {}
+        try:sticky_workflow=app.automation_parameters()['workflow'] if sticky else None
+        except (ValueError,TypeError,KeyError):sticky_workflow=clone(app.automation_workflow) if sticky else None
         if history.pending is not None:app.root.after_cancel(history.pending);history.pending=None
         if app.redraw_id is not None:app.root.after_cancel(app.redraw_id);app.redraw_id=None
         if app.composition_preview_timer is not None:app.root.after_cancel(app.composition_preview_timer);app.composition_preview_timer=None
@@ -109,7 +113,8 @@ class DocumentTabs:
         for name,value in state['variables'].items():getattr(app,name).set(value)
         for name,value in state['steps'].items():app.automation_steps[name].set(value)
         for name,value in sticky.items():getattr(app,name).set(value)
-        for name,value in sticky_steps.items():app.automation_steps[name].set(value)
+        app.set_automation_workflow(sticky_workflow if sticky_workflow is not None else state.get('workflow',app.automation_workflow))
+        if hasattr(app,'automation_sequence_rows'):app.refresh_automation_steps()
         saved_history=state['history']
         history.states,history.index,history.document=list(saved_history[0]),saved_history[1],saved_history[2]
         history.snapshots=list(saved_history[3]) if len(saved_history)>3 else []

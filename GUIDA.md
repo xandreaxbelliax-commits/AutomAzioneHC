@@ -8,6 +8,14 @@ Apri **Guida → Istruzioni strumenti** per cercare un attrezzo e leggere uso, m
 
 La guida in-app prende i nomi degli strumenti da `tool_icons.py`; quando cambia un attrezzo aggiorna anche `TOOL_GUIDE` in `help_center.py`. Se cambia un tasto o il percorso di un comando, aggiorna `QUICK_SHORTCUTS` in `help_center.py` insieme al binding in `app.py` o `shortcuts.py`.
 
+## Spostare selezioni e pixel
+
+Nella barra degli strumenti **Sposta selezione** muove soltanto il bordo: se esce
+dalla tela, la parte fuori campo resta conservata e puoi riportarla dentro con un
+altro trascinamento. **Sposta pixel selezionati**, accanto, taglia i pixel coperti
+dalla selezione sul livello attivo e li sposta insieme al bordo. Anche i pixel che
+finiscono fuori tela restano nel livello e nel progetto `.aahc`; **Ctrl+Z** annulla.
+
 ## Contagocce, clone, distorsione, marionetta e riempimenti
 
 - **Colore…** apre un selettore senza bloccare la tela: clicca sull'immagine per
@@ -55,20 +63,16 @@ anche dopo la riapertura del programma e durante il cambio di documento. Per
 cambiarlo scegli un altro preset; per aggiornare i suoi valori usa Salva preset.
 
 I progetti **.aahc** e i vecchi file **.scontorno** includono una miniatura composta dei livelli visibili.
-Il componente **shell_preview** abilita le miniature di Esplora file
-per **.scontorno** legacy, senza cambiare l'app predefinita. I `.aahc` si aprono dal comando **Apri**; l'associazione Windows e la miniatura Esplora file per questa nuova estensione non vengono installate automaticamente. Nei vecchi
-file senza miniatura può mostrare una delle immagini interne: risalva il progetto
-per aggiornare l'anteprima completa e rimuovere l'eventuale vecchia piuma in alto.
-Dopo ogni salvataggio riuscito, anche sovrascrivendo un file, il programma aggiorna
-la miniatura in background senza premere F5. Riapri il programma dopo un aggiornamento
-per caricare questa funzione. Usa la vista Icone grandi.
-Il componente nativo ArcThumb è incluso nella cartella del programma. Avvia
-**Install-Preview.ps1** per registrare le miniature e la piuma per il solo utente
-corrente: non serve conferma di amministratore e l'app predefinita per aprire i
-file non cambia. L'isolamento delle miniature di Windows rimane attivo.
-**Disinstalla anteprime.ps1** rimuove solo i valori ancora uguali a quelli
-installati e ripristina quelli che esistevano prima. I vecchi script con
-installazione globale non fanno parte della procedura normale.
+Con l'installer AutomAzioneHC, Esplora file mostra l'anteprima `.aahc` e il badge
+del programma. L'installer registra per l'utente corrente il provider ArcThumb,
+l'estensione `.aahc` e il comando **Apri**; non imposta AutomAzioneHC come app
+predefinita. Aggiunge anche AutomAzioneHC a **Apri con** per `.scontorno`, mentre
+l'anteprima `.scontorno` resta legata all'eventuale integrazione legacy ScontornoStudio.
+Non eseguire gli script manuali `Install-Preview.ps1` o `Install-AAHC-Preview.ps1`
+per completare una normale installazione release. I progetti vecchi senza miniatura
+possono mostrare un'immagine interna: risalvali per aggiornarla. Dopo ogni salvataggio
+`.aahc` riuscito, il programma aggiorna la miniatura in background; usa la vista
+Icone grandi se vuoi controllare l'anteprima.
 
 ## Ingrandimenti IA di immagini grandi
 
@@ -83,14 +87,26 @@ nativo ×2, ad esempio **SPAN HFA2k**, oppure **Real-ESRGAN anime veloce** a ×2
 
 ## Espansioni e cancellazioni aggiuntive nell'automazione
 
-Dopo **7. Seconda cancellazione** trovi **8. Ripeti espansione + cancellazione**.
-Attiva la casella e imposta **Espansione per ciclo (px)**, predefinita a **0,6**,
-e **Numero di cicli**, da 1 a 100. Ogni ciclo espande la selezione corrente della
-distanza scelta e cancella una volta: con 3 cicli esegue espandi/cancella tre volte,
-senza rifare il riconoscimento. Le espansioni sono cumulative. La casella
-**Appiattisci selezione in questi cicli**, dentro il passaggio 8, controlla soltanto
-questa fase: spenta conserva le percentuali, accesa le appiattisce. È indipendente
-dall'impostazione dell'espansione precedente e si salva con il preset/progetto.
+Le due voci **Cancellazione** predefinite eseguono rispettivamente **3 Canc** e
+**1 Canc**; ogni voce ha il proprio numero, da 1 a 100. Puoi aggiungere altre
+**Cancellazioni** senza limite, scegliere subito la posizione d'inserimento e poi
+spostare, attivare/disattivare o rimuovere ciascun passaggio. I passaggi già presenti
+si spostano in basso quando inserisci una voce prima di loro. Il riconoscimento
+InSPyReNet resta fissato in cima e l'unico **Controllo** resta subito dopo: se
+attivo, si ferma lì in attesa di **Continua dalle selezioni**.
+
+Dal menu **Aggiungi** puoi inserire anche **Inverti selezione**, **Seleziona pixel
+del livello**, **Espandi selezione**, **Contrai selezione**, **Applica sfumatura** e
+**Ripeti espansione + cancellazione**. Espansione, contrazione e sfumatura hanno
+un valore in pixel configurabile per ogni passaggio, a incrementi di 0,1. La
+sfumatura agisce sulla selezione attuale prima che parta il passaggio successivo;
+espansione e contrazione condividono l'impostazione per appiattire le percentuali.
+
+**Ripeti espansione + cancellazione** offre **Espansione/ciclo**, **Cicli** (da 1
+a 100) e **Appiattisci selezione in questi cicli**. Ogni ciclo espande la selezione
+corrente e cancella una volta; le espansioni sono cumulative e non ripetono il
+riconoscimento. Questa opzione resta indipendente dall'appiattimento delle altre
+espansioni e viene salvata nei preset e nel progetto.
 
 La fase è inizialmente disattivata e precede ritaglio ed esportazione. Si applica
 alle automazioni di immagini, cartelle e frame e si salva nei preset e nei
@@ -211,7 +227,10 @@ scontornare o usare le funzioni precedenti. Non scarica modelli, non carica libr
 generative all'avvio e non richiede nuove dipendenze Python. Sul portatile puoi
 lasciare il generatore non configurato: non occupera diversi GB.
 
-Apri **Immagine → Generatore locale (opzionale)…**. Per usare la funzione su un
+**Avviso:** le IA generative non sono ancora state testate a fondo e potrebbero
+avere dei problemi.
+
+Apri **Immagine → Genera o trasforma immagine (IA locale)…**. Per usare la funzione su un
 computer predisposto occorrono un eseguibile `sd-cli.exe` di
 [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp/releases)
 e un modello in formato `.safetensors` o `.gguf`. Nel menu **Modello** puoi
@@ -224,6 +243,31 @@ Su Windows con GPU AMD scegli la distribuzione Vulkan del motore e conserva
 insieme all'eseguibile le DLL contenute nel relativo archivio.
 Verifica la licenza del modello scelto per l'uso previsto.
 
+Per installare **FLUX.2 Klein 4B**, apri **Componenti esterni → Gestisci componenti
+esterni…** e installa il motore **Windows Vulkan x64**, il checkpoint
+**FLUX.2 Klein 4B**, l’encoder **Qwen3 4B** e il **VAE FLUX.2**. Il download
+complessivo è circa 15 GiB. Il motore richiede una GPU e driver con Vulkan.
+Quando i componenti sono presenti, riapri il generatore e seleziona FLUX.2 Klein
+4B: i percorsi vengono compilati dal catalogo locale.
+
+Per usare **SD 1.5** nel generatore o **Modifica immagine mantenendo la struttura (ControlNet)**, installa
+dal medesimo gestore il motore **Windows Vulkan x64** e il checkpoint **Stable
+Diffusion 1.5**. Per la modifica strutturale installa anche **ControlNet v1.1
+Canny** e **LCM-LoRA SD 1.5**. Il pannello usa automaticamente i file gestiti;
+puoi continuare a scegliere percorsi manuali già configurati. Ogni scheda mostra
+fonte, autore, licenza e attribuzione e richiede conferma prima del download; i
+file vengono verificati per dimensione e SHA-256, con avanzamento, annullamento
+e possibilità di riprovare.
+
+**FLUX.3 Image Klein** resta manuale e ha una licenza distinta da FLUX.2: gli
+output commerciali sono consentiti solo agli utenti che rientrano nella
+definizione di “Qualifying User” e rispettano tutti i termini. **Qwen-Image 2.1**
+non è nel catalogo installabile: la licenza ufficiale consente l’uso non
+commerciale e richiede un accordo separato per l’uso commerciale. Nel generatore
+trovi una nota e il pulsante **Licenza profilo**.
+I file vengono scaricati dalle fonti mostrate e salvati in
+`%LOCALAPPDATA%/AutomAzioneHC/models`; non fanno parte dell’app né dell’installer.
+
 Apri **Immagine → Cronologia generazioni…** per consultare anteprime, prompt,
 riferimenti e parametri delle immagini già create. Dal generatore trovi lo stesso
 pulsante **Cronologia…**. Seleziona una voce e scegli **Riusa prompt e
@@ -232,7 +276,7 @@ ricaricati nel generatore, che non parte da solo. Le anteprime sono caricate
 quando scorri la galleria; file mancanti o voci danneggiate vengono ignorati.
 La cronologia legge anche i vecchi file di parametri senza riferimento immagine.
 
-**Immagine → Modifica guidata (ControlNet)…** apre un flusso separato per
+**Immagine → Modifica immagine mantenendo la struttura (ControlNet)…** apre un flusso separato per
 modificare una foto mantenendone la struttura. Scegli un file o usa una copia
 della composizione aperta, descrivi la modifica, regola la forza della
 trasformazione e quella del vincolo strutturale, poi premi **Aggiorna anteprima**.
@@ -245,7 +289,7 @@ senza ingrandirla automaticamente. Puoi poi usare l’ingrandimento esistente.
 Il risultato dipende dal modello e dai parametri: l’anteprima rapida non
 garantisce una qualità finale né una modifica perfetta. Non vengono scaricati
 modelli mentre il pannello è inattivo o quando premi il pulsante di anteprima;
-se i componenti locali mancano, il pannello indica cosa configurare.
+installa in anticipo il motore, SD 1.5, ControlNet Canny e LCM-LoRA dal gestore.
 
 Motore e modelli possono stare su E:, su un altro disco o su un disco esterno.
 Selezionali con **Sfoglia**: non vengono copiati nella cartella del progetto.
@@ -259,7 +303,8 @@ menu legge i profili e i percorsi installati senza avviare download. Mostra se
 i file sono incompleti o verificati ma non ancora provati sul motore.
 I file del generatore e dei modelli non devono essere aggiunti al repository.
 Una copia del programma su un altro computer resta utilizzabile anche se questi
-percorsi non esistono; per generare dovrai configurare i percorsi di quel computer.
+percorsi non esistono; installa SD 1.5 o FLUX.2 dal gestore. FLUX.3 e Qwen-Image
+restano configurazioni manuali con licenza specifica.
 
 - **Da testo:** scrivi la descrizione desiderata, preferibilmente in inglese,
   scegli dimensioni e premi **Genera**.
@@ -352,13 +397,32 @@ Rotella per lo zoom; **tasto centrale premuto e trascinamento** per spostare la 
 
 **BiRefNet adattivo** è un’alternativa più compatta, circa 181 MB: usa l’esportazione ONNX dinamica di senty-au, con convoluzioni native e pesi BiRefNet Lite. **Automatica** prova 512 pixel di analisi e, soltanto in caso di memoria insufficiente, riprova a 384 e 256. Puoi impostare una risoluzione manuale fra quelle proposte: per renderla effettiva premi di nuovo Riconosci soggetto. Una risoluzione maggiore può recuperare dettagli ma consuma più memoria; non aumenta le dimensioni finali del file, che sono sempre quelle originali.
 
-**InSPyReNet** è il modello inizialmente selezionato. Prima di usarlo, apri **Immagine → Gestisci componenti IA…** e premi **Installa**; il download è circa 377 MiB. Anche BiRefNet adattivo si installa da quella finestra. L'app mostra autore, licenza, attribuzione e fonte, verifica hash e dimensione e permette di annullare o riprovare. Non scarica modelli all'avvio o quando scegli un modello. Dopo l'installazione i modelli funzionano offline. InSPyReNet analizza a 1024 × 1024 e richiede più memoria; il controllo di risoluzione sopra viene ignorato. Sul PC attuale può servire chiudere altri programmi; se la memoria non basta, puoi tornare a BiRefNet adattivo.
+**InSPyReNet** è il modello inizialmente selezionato. Prima di usarlo, apri **Componenti esterni → Gestisci componenti esterni…** e premi **Installa**; il download è circa 377 MiB. Anche BiRefNet adattivo si installa da quella finestra. L'app mostra autore, licenza, attribuzione e fonte, verifica hash e dimensione e permette di annullare o riprovare. Non scarica modelli all'avvio o quando scegli un modello. Dopo l'installazione i modelli funzionano offline. InSPyReNet analizza a 1024 × 1024 e richiede più memoria; il controllo di risoluzione sopra viene ignorato. Sul PC attuale può servire chiudere altri programmi; se la memoria non basta, puoi tornare a BiRefNet adattivo.
 
 La variante release espone al momento solo InSPyReNet e BiRefNet adattivo, perché i pesi delle altre opzioni rembg non hanno ancora una provenienza, revisione e licenza fissate per la procedura di installazione. La copia di lavoro originale non è stata modificata. Le immagini vengono elaborate localmente. Un solo modello resta caricato, con impostazioni che limitano le copie e la memoria trattenuta. Il ritaglio e l’esportazione possono essere più lenti per foto grandi. Il limite di apertura è 60 megapixel. La selezione automatica conserva il soggetto dominante, che può includere più oggetti.
 
 ## Reinstallazione su un altro computer
 
-Installa Python 3.12 a 64 bit con Tcl/Tk dal sito ufficiale Python. Da questa cartella crea un ambiente con `python -m venv .venv`, poi esegui `.venv\Scripts\python.exe -m pip install -r requirements.txt`. Questa copia usa Tcl/Tk incluso nell’installazione standard di Python. Avvia con `Avvia.cmd`. Non copiare soltanto la `.venv` su un altro computer: gli ambienti Python hanno percorsi locali.
+### Installazione della variante release
+
+Usa l'installer Windows x64, che include l'app, Python, Tcl/Tk e le librerie
+bloccate. L'installer configura le miniature e l'apertura dei file `.aahc` per
+l'utente corrente; non richiede privilegi amministrativi e non cambia l'app
+predefinita. I modelli AI e i motori video non sono inclusi: si installano su
+richiesta da **Componenti esterni → Gestisci componenti esterni…**.
+
+L'helper di registrazione è compilato per .NET Framework 4. Windows 10 e Windows 11
+supportano .NET Framework 4.x; non è necessario scaricare Python o installare un
+runtime .NET separato sui sistemi supportati. [Microsoft: versioni .NET incluse in
+Windows](https://learn.microsoft.com/en-us/dotnet/framework/install/on-windows-and-server).
+
+### Avvio dai sorgenti
+
+Per lo sviluppo installa Python 3.12 a 64 bit con Tcl/Tk dal sito ufficiale Python.
+Da questa cartella esegui `powershell.exe -NoProfile -ExecutionPolicy Bypass -File
+.\packaging\prepare-environment.ps1`: installa le dipendenze bloccate, ma non
+scarica modelli o motori IA. Avvia con `Avvia.cmd`. Non copiare soltanto la `.venv`
+su un altro computer: gli ambienti Python hanno percorsi locali.
 
 ## Licenze e sorgenti
 
@@ -482,7 +546,7 @@ La scheda **Automazioni** esegue questa sequenza sul livello attivo:
 
 La seconda selezione deriva dai pixel rimasti dopo la prima cancellazione. Non viene riutilizzata la maschera IA iniziale per il secondo passaggio. Il risultato corrisponde alle stesse operazioni manuali del programma; le due cancellazioni conservano i valori di copertura parziale.
 
-Il modello è fisso a InSPyReNet, indipendentemente da quello scelto nella scheda IA. I parametri della maschera nella scheda IA sono applicati alla prima selezione; con i valori iniziali mostrati nell'interfaccia la maschera resta naturale. Ogni passaggio dopo il riconoscimento può essere attivato o disattivato. L'espansione finale può essere impostata fra 0 e 200 pixel, anche usando la virgola decimale. Tutti i parametri della maschera sono regolabili direttamente in Automazioni e sono gli stessi della scheda IA: soglie, bordo, sfumatura, fascia e trasparenza, oltre alla correzione aloni. **Ripristina sequenza base** ripristina i sette passaggi, espansione 1,5, maschera 0–255 e tutte le correzioni del bordo a zero. **Salva configurazione** conserva passaggi, espansione, parametri IA e correzione aloni per i prossimi avvii.
+Il modello è fisso a InSPyReNet, indipendentemente da quello scelto nella scheda IA. I parametri della maschera nella scheda IA sono applicati alla prima selezione; con i valori iniziali mostrati nell'interfaccia la maschera resta naturale. La sola opzione **Controllo: pausa dopo tutte le selezioni** si trova subito dopo il riconoscimento: se attiva, l'automazione si ferma dopo aver creato le selezioni IA, così puoi verificarle e correggerle prima di premere **Continua dalle selezioni**. Non ci sono pause o spunte di controllo dopo le cancellazioni. Puoi aggiungere, riordinare, attivare, disattivare e rimuovere i passaggi. Le cancellazioni possono essere aggiunte più volte e ognuna conserva il proprio conteggio. Le distanze accettano valori fra 0 e 200 pixel, anche con la virgola decimale. Tutti i parametri della maschera sono regolabili direttamente in Automazioni e sono gli stessi della scheda IA: soglie, bordo, sfumatura, fascia e trasparenza, oltre alla correzione aloni. **Ripristina sequenza base** ripristina il flusso di selezione e pulizia con 3 Canc, selezione pixel del livello, seconda inversione, espansione 0,2 px e una cancellazione; la pausa di controllo resta attiva. **Salva configurazione** conserva passaggi, ordine, espansione, parametri IA e correzione aloni per i prossimi avvii.
 
 Premi **Esegui automazione** per applicare tutti i passaggi. Un solo **Ctrl+Z** annulla l'intera sequenza. Gli altri livelli, la posizione e l'opacità del livello attivo restano invariati. Non viene esportato automaticamente: controlla il risultato e usa Esporta quando vuoi.
 
@@ -494,7 +558,7 @@ Con **Correggi aloni** disattivato, le cancellazioni modificano l'alpha e azzera
 
 ## Cancellazioni ripetute e mantenimento della vista
 
-Il nuovo preset dell'automazione è **InSPyReNet → inverti → Canc 3 volte → seleziona pixel del livello → inverti → espandi 0,2 px → Canc 1 volta**. I campi Numero Canc prima fase e Numero Canc seconda fase sono indipendenti, da 1 a 100. Ripristina sequenza base imposta 3, 1 e 0,2 px. Salva configurazione conserva anche questi valori. Le configurazioni precedenti senza conteggi vengono aggiornate ai nuovi valori base.
+Il preset iniziale dell'automazione è **InSPyReNet → inverti → Cancellazione (3 Canc) → seleziona pixel del livello → inverti → espandi 0,2 px → Cancellazione (1 Canc)**. Ogni cancellazione mantiene il proprio conteggio, da 1 a 100. I vecchi preset con “Prima cancellazione” e “Seconda cancellazione” vengono convertiti automaticamente in queste voci generiche, mantenendo ordine, conteggi e stati attivi.
 
 Le cancellazioni successive utilizzano la stessa selezione della loro fase e attenuano ulteriormente i pixel parzialmente selezionati. La selezione del livello viene ricavata solo dopo aver concluso tutte le cancellazioni della prima fase. Un Ctrl+Z annulla comunque l'intera automazione.
 
@@ -502,7 +566,7 @@ Canc manuale, Taglia, Cancella sfondo IA e automazione mantengono la vista scelt
 
 ## Video: frame, galleria e automazione
 
-La scheda **Video** (oppure File → Apri video) apre video MP4, MOV, MKV, AVI, WebM e altri formati riconosciuti dal lettore FFmpeg incorporato. La lettura estrae tutti i frame, numerati da **1**, in una cache locale e genera miniature. Il programma conserva in memoria soltanto il frame aperto e le miniature della pagina corrente: la cache su disco può occupare molto spazio per video lunghi o grandi.
+La scheda **Video** (oppure File → Apri video) apre video MP4, MOV, MKV, AVI, WebM e altri formati riconosciuti da FFmpeg. Nella variante Release, FFmpeg non è incluso nell'installer: installalo su richiesta da **Componenti esterni → Gestisci componenti esterni…** (sezione Video, download circa 170 MB), oppure usa un eseguibile FFmpeg configurato sul PC. La lettura estrae tutti i frame, numerati da **1**, in una cache locale e genera miniature. Il programma conserva in memoria soltanto il frame aperto e le miniature della pagina corrente: la cache su disco può occupare molto spazio per video lunghi o grandi.
 
 L'elenco mostra tutti i numeri dei frame: selezionane uno per aprirlo sulla tela. **Galleria di tutti i frame** mostra le miniature, dodici per pagina, con Precedenti/Successivi; cliccando una miniatura apri quel frame. Puoi usare i normali strumenti sui singoli frame; passando a un altro frame le modifiche vengono conservate in progetti nella cache. Per conservare un lavoro fuori dalla cache, usa Salva progetto o Esporta.
 
@@ -515,7 +579,7 @@ Premi **Automazione sui frame…** e scegli una cartella. L'app crea una sottoca
 
 **Mostra frame elaborati, se disponibili** consente di confrontare risultato e originale sulla tela. I frame saltati rimangono consultabili come originali. **Interrompi lettura / elaborazione** interrompe alla prima pausa disponibile fra frame; un riconoscimento IA già in corso deve terminare. I file già completati restano salvati e il riepilogo registra l'interruzione.
 
-Questa versione esporta una sequenza di immagini, non un nuovo filmato: audio e montaggio non vengono esportati. Ogni frame viene riconosciuto indipendentemente; non viene applicata una stabilizzazione temporale dei bordi. La cache contiene i frame del video e i progetti delle modifiche: non eliminarla mentre il video è aperto. FFmpeg è incluso nella dipendenza `imageio-ffmpeg`, le cui licenze rimangono proprie.
+Questa versione esporta una sequenza di immagini, non un nuovo filmato: audio e montaggio non vengono esportati. Ogni frame viene riconosciuto indipendentemente; non viene applicata una stabilizzazione temporale dei bordi. La cache contiene i frame del video e i progetti delle modifiche: non eliminarla mentre il video è aperto. Il wrapper `imageio-ffmpeg` è una dipendenza Python; nella build Release il suo eseguibile GPL incluso nella wheel viene escluso e il programma usa il componente FFmpeg LGPL installato separatamente.
 
 ## Ritaglia con calamita e gestione dei frame
 
@@ -614,16 +678,13 @@ Premi **Ingrandisci IA** nella barra superiore. Scegli il modello e il fattore *
 - **Real-ESRGAN generale**: prima scelta per immagini generiche; usa Vulkan sulla Radeon.
 - **Real-ESRGAN anime**: da provare per personaggi illustrati e disegni.
 - **Real-ESRGAN anime veloce**: rete più leggera, fattori nativi 2×/3×/4×.
-- **SPAN Nomos8k veloce**: alternativa sul processore; checkpoint 4xNomos8k_span_otf_medium dell’autore Phhofm.
-- **HAT-S qualità**: ricostruzione alternativa sul processore, molto più lenta su immagini grandi. Non è garantito che sia migliore su ogni immagine.
+I modelli installabili non sono inclusi nell’app o nell’installer: si scaricano su richiesta da **Componenti esterni → Gestisci componenti esterni…**. Sono disponibili i modelli elencati in «Modelli aggiuntivi» e l’archivio ufficiale **Real-ESRGAN NCNN Vulkan**, che comprende le varianti generale, anime e anime veloce. Attenzione: la licenza del codice e del motore non chiarisce i diritti commerciali dei pesi Real-ESRGAN. Prima di usare commercialmente i risultati, chiedi conferma agli autori dal pulsante **Contatta autore** nella scheda Real-ESRGAN; la [richiesta ufficiale #677](https://github.com/xinntao/Real-ESRGAN/issues/677) è ancora aperta. L’installazione non concede diritti commerciali. Il colore viene elaborato dall’IA e la trasparenza viene ingrandita separatamente; i colori dei pixel totalmente trasparenti sono estesi dai pixel vicini prima dell’elaborazione per evitare contaminazioni dei bordi. Gli aloni già presenti nei pixel visibili dell’originale possono comunque rimanere.
 
-I modelli sono già presenti nel programma: dopo l’installazione non serve una connessione. Il colore viene elaborato dall’IA e la trasparenza viene ingrandita separatamente; i colori dei pixel totalmente trasparenti sono estesi dai pixel vicini prima dell’elaborazione per evitare contaminazioni dei bordi. Gli aloni già presenti nei pixel visibili dell’originale possono comunque rimanere.
-
-I modelli 4× producono prima il risultato nativo 4× e lo riducono se scegli 2×/3×. Il limite di lavoro è 60 megapixel, anche per il risultato intermedio. Il pulsante **Interrompi** ferma il calcolo; SPAN/HAT terminano prima la porzione in corso.
+I modelli 4× producono prima il risultato nativo 4× e lo riducono se scegli 2×/3×. Il limite di lavoro è 60 megapixel, anche per il risultato intermedio. Il pulsante **Interrompi** ferma il calcolo; i modelli PyTorch terminano la porzione in corso.
 
 Questa prima integrazione lavora sui progetti immagine con livelli. L’elaborazione diretta dell’intera sessione video non è ancora collegata: puoi copiare i frame in un nuovo progetto immagine.
 
-Fonti: [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN), [HAT](https://github.com/XPixelGroup/HAT), [SPAN](https://github.com/hongyuanyu/SPAN), [checkpoint Nomos8k](https://github.com/Phhofm/models), [Spandrel](https://github.com/chaiNNer-org/spandrel).
+Fonti: [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN), [chiarimento commerciale sui pesi #677](https://github.com/xinntao/Real-ESRGAN/issues/677), [HAT / Real-HAT Sharper](https://github.com/XPixelGroup/HAT), [SPAN HFA2k](https://github.com/Phhofm/models/releases/tag/2xHFA2kSPAN), [Spandrel](https://github.com/chaiNNer-org/spandrel).
 
 
 ## Modelli aggiuntivi: leggeri e pesanti
@@ -632,7 +693,6 @@ La lista **Ingrandisci IA** indica **Leggero**, **Medio** o **Pesante** accanto 
 
 | Modello | Peso | Uso suggerito |
 |---|---|---|
-| Real-CUGAN Pro | Leggero | Illustrazioni; usa Vulkan anche sulle GPU AMD. 4× usa due passaggi 2×. |
 | SPAN HFA2k | Leggero | Illustrazioni, modello nativo 2×. |
 | RealPLKSR HFA2k | Medio | Illustrazioni con sfocatura/compressione. |
 | LexicaDAT2 | Pesante | Immagini generate con IA e texture. |
@@ -641,15 +701,15 @@ La lista **Ingrandisci IA** indica **Leggero**, **Medio** o **Pesante** accanto 
 
 Per le strutture prova **Real-HAT Sharper** e **ATD RealWebPhoto**, poi **LexicaDAT2** se l’immagine proviene da un generatore IA. Questi modelli possono ricostruire o modificare texture e piccoli dettagli; confronta l’anteprima al 100%.
 
-**Calcolo PyTorch**: Auto sceglie GPU NVIDIA quando PyTorch la rileva, altrimenti il processore. Puoi forzare Processore oppure GPU NVIDIA. Questa impostazione riguarda i modelli SPAN, RealPLKSR, DAT, HAT e ATD; Real-ESRGAN e Real-CUGAN usano il proprio motore Vulkan. I modelli pesanti funzionano anche sul processore, ma possono richiedere molto tempo.
+**Calcolo PyTorch**: Auto sceglie GPU NVIDIA quando PyTorch la rileva, altrimenti il processore. Puoi forzare Processore oppure GPU NVIDIA. Questa impostazione riguarda SPAN, RealPLKSR, DAT, Real-HAT e ATD; Real-ESRGAN usa il proprio motore Vulkan. I modelli pesanti funzionano anche sul processore, ma possono richiedere molto tempo.
 
 Sul fisso Windows con NVIDIA, chiudi il programma ed esegui **Prepara GPU NVIDIA.cmd** nella cartella del programma. Il comando installa PyTorch CUDA dal repository ufficiale, poi mostra se la GPU è disponibile. Richiede una scheda e un driver compatibili con CUDA 12.8. Riavvia il programma e lascia Auto oppure seleziona GPU NVIDIA. La GPU del fisso non è stata testata da questa installazione sul portatile.
 
 **Porzioni (px)**: 64 riduce la memoria usata; 128/256 possono velocizzare l’elaborazione sul fisso, ma richiedono più memoria. Il modello rimane in memoria per evitare di ricaricare i pesi per ogni livello; cambiando modello viene liberato quello precedente.
 
-I modelli sono già scaricati nella cartella `models/upscale`. SPAN HFA2k lavora a 2× e viene ridimensionato per 3×/4×; gli altri modelli PyTorch aggiuntivi lavorano a 4×. La trasparenza resta elaborata separatamente.
+Nella variante Release, **SPAN HFA2k**, **RealPLKSR HFA2k**, **LexicaDAT2**, **Real-HAT Sharper** e **ATD RealWebPhoto** si scaricano come file singoli; l’archivio **Real-ESRGAN NCNN Vulkan** installa il motore e i suoi modelli. Tutto si gestisce da **Componenti esterni → Gestisci componenti esterni…**, nell’area dati utente `models/upscale`; i file non sono nel repository o nell’installer. SPAN HFA2k lavora a 2× e viene ridimensionato per 3×/4×; gli altri modelli PyTorch lavorano a 4×. La scheda Real-ESRGAN avverte che i diritti commerciali dei pesi non sono chiariti e offre il collegamento per chiedere agli autori. Per RealPLKSR la scheda mostra la discrepanza tra `CC BY 4.0` e `CC-BY-0.4`. La trasparenza resta elaborata separatamente.
 
-Fonti dei pesi: [Real-CUGAN](https://github.com/nihui/realcugan-ncnn-vulkan/releases), [SPAN HFA2k](https://github.com/Phhofm/models/releases/tag/2xHFA2kSPAN), [RealPLKSR HFA2k](https://github.com/Phhofm/models/releases/tag/4xHFA2k_ludvae_realplksr_dysample), [LexicaDAT2](https://github.com/Phhofm/models/releases/tag/4xLexicaDAT2_otf), [Real-HAT](https://github.com/XPixelGroup/HAT), [ATD RealWebPhoto](https://github.com/Phhofm/models/releases/tag/4xRealWebPhoto_v3_atd).
+Fonti dei pesi: [SPAN HFA2k](https://github.com/Phhofm/models/releases/tag/2xHFA2kSPAN), [RealPLKSR HFA2k](https://github.com/Phhofm/models/releases/tag/4xHFA2k_ludvae_realplksr_dysample), [LexicaDAT2](https://github.com/Phhofm/models/releases/tag/4xLexicaDAT2_otf), [Real-HAT](https://github.com/XPixelGroup/HAT), [ATD RealWebPhoto](https://github.com/Phhofm/models/releases/tag/4xRealWebPhoto_v3_atd).
 
 
 ### Avanzamento e vista dei selezionati
@@ -719,7 +779,7 @@ La differenza di opacità è una differenza di alpha (trasparenza reale): un pix
 
 ## Contenuto della copia GitHub
 
-I modelli di scontorno e i tre modelli verificati per l’ingrandimento si installano esplicitamente da **Immagine → Gestisci componenti IA…**. Per l’ingrandimento il catalogo offre **SPAN HFA2k** per anime e illustrazioni (leggero, 2×), **LexicaDAT2** per immagini IA (pesante, 4×) e **ATD RealWebPhoto** per foto e strutture (pesante, 4×). Il gestore mostra fonte, autore, licenza e attribuzione, verifica dimensione e SHA-256, e permette di annullare o riprovare il download. I pesi `.safetensors` vengono salvati nell’area modelli dell’utente; non sono inclusi nell’installer. Gli altri modelli dell’elenco non sono ancora nel catalogo installabile della variante release. I preset personali vengono creati localmente e non vengono pubblicati.
+I modelli di scontorno e i componenti per l’ingrandimento si scaricano esplicitamente da **Componenti esterni → Gestisci componenti esterni…**. Il catalogo offre **SPAN HFA2k** per anime e illustrazioni (leggero, 2×), **RealPLKSR HFA2k** (medio, 4×), **LexicaDAT2** per immagini IA (pesante, 4×), **Real-HAT Sharper** per strutture (pesante, 4×), **ATD RealWebPhoto** per foto e strutture (pesante, 4×) e l’archivio **Real-ESRGAN NCNN Vulkan** per generale/anime. Per Real-ESRGAN i diritti commerciali dei pesi non sono chiariti; la scheda mostra l’avviso e il link agli autori. Per RealPLKSR il gestore avverte della discrepanza tra le dichiarazioni di licenza. I file sono salvati nell’area modelli dell’utente e non sono inclusi nell’installer. Il gestore mostra fonte, autore, licenza e attribuzione, verifica hash e dimensione, permette di annullare o riprovare e disinstallare i componenti. Le vecchie voci Real-CUGAN Pro, SPAN Nomos8k e HAT-S non compaiono nel menu perché file e condizioni dei relativi pesi non sono stati verificati per il download in-app; i dettagli restano nell’audit `THIRD_PARTY_COMPONENTS.md`.
 
 ## Comandi del laccio, storia e apertura trascinando
 

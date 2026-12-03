@@ -1,14 +1,15 @@
-"""Tk interface for explicitly installing verified external AI model files."""
+"""Tk interface for explicitly installing verified external models and tools."""
 
 from __future__ import annotations
 
 import queue
 import threading
+import traceback
 import webbrowser
 import tkinter as tk
 from tkinter import messagebox, ttk
 
-from external_components import COMPONENTS, DownloadCancelled, component_status, install_component
+from external_components import COMPONENTS, DownloadCancelled, component_status, install_component, remove_component
 
 
 BG = "#252a31"
@@ -21,7 +22,7 @@ ACCENT = "#00d6ee"
 class ComponentManagerDialog:
     def __init__(self, master):
         self.window = tk.Toplevel(master)
-        self.window.title("Modelli e componenti IA · AutomAzioneHC")
+        self.window.title("Modelli e componenti esterni · AutomAzioneHC")
         self.window.geometry("760x620")
         self.window.minsize(620, 480)
         self.window.configure(bg=BG)
@@ -35,23 +36,34 @@ class ComponentManagerDialog:
         self.after_id = None
         self.status_vars = {}
         self.install_buttons = {}
+        self.remove_buttons = {}
+        self.clarification_buttons = {}
+        self.component_states = {}
+        self.scanned_components = set()
+        self.card_widgets = {}
+        self.focused_component_id = None
 
-        tk.Label(self.window, text="GESTIONE COMPONENTI IA", bg=BG, fg=ACCENT,
+        tk.Label(self.window, text="GESTIONE COMPONENTI ESTERNI", bg=BG, fg=ACCENT,
                  font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=18, pady=(16, 5))
         tk.Label(
             self.window,
-            text="I modelli vengono scaricati solo quando premi Installa. Ogni file viene verificato prima di essere usato.",
+            text=(
+                "Modelli AI e strumenti esterni non sono inclusi nell’app. Vengono scaricati solo quando premi Installa, "
+                "salvati nell’area dati utente e verificati prima dell’uso. Da qui puoi anche disinstallare i componenti."
+            ),
             bg=BG, fg=MUTED, wraplength=700, justify="left",
         ).pack(anchor="w", padx=18, pady=(0, 12))
 
         body = tk.Frame(self.window, bg=BG)
         body.pack(fill="both", expand=True, padx=14)
         canvas = tk.Canvas(body, bg=BG, highlightthickness=0)
+        self.canvas = canvas
         scrollbar = ttk.Scrollbar(body, orient="vertical", command=canvas.yview)
         canvas.configure(yscrollcommand=scrollbar.set)
         scrollbar.pack(side="right", fill="y")
         canvas.pack(side="left", fill="both", expand=True)
         cards = tk.Frame(canvas, bg=BG)
+        self.cards = cards
         cards_window = canvas.create_window((0, 0), window=cards, anchor="nw")
         cards.bind("<Configure>", lambda _event: canvas.configure(scrollregion=canvas.bbox("all")))
         canvas.bind("<Configure>", lambda event: canvas.itemconfigure(cards_window, width=event.width))
@@ -67,6 +79,7 @@ class ComponentManagerDialog:
                          font=("Segoe UI", 10, "bold")).pack(anchor="w", padx=4, pady=(8, 3))
             card = tk.Frame(cards, bg=PANEL, highlightbackground="#46515e", highlightthickness=1)
             card.pack(fill="x", padx=3, pady=5)
+            self.card_widgets[component_id] = card
             tk.Label(card, text=spec.name, bg=PANEL, fg=FG,
                      font=("Segoe UI", 11, "bold")).pack(anchor="w", padx=12, pady=(9, 2))
             tk.Label(card, text=spec.description, bg=PANEL, fg=MUTED, wraplength=690,
@@ -86,10 +99,21 @@ class ComponentManagerDialog:
             install = self._button(row, "Installa", lambda key=component_id: self.install(key))
             install.pack(side="left", padx=(6, 3))
             self.install_buttons[component_id] = install
-            self._button(row, "Fonte", lambda url=spec.source_url: self.open_link(url)).pack(side="left", padx=3)
-            self._button(row, "Licenza", lambda url=spec.license_url: self.open_link(url)).pack(side="left", padx=3)
+            remove = self._button(row, "Disinstalla", lambda key=component_id: self.remove(key))
+            remove.pack(side="left", padx=3)
+            self.remove_buttons[component_id] = remove
+            links = tk.Frame(card, bg=PANEL)
+            links.pack(fill="x", padx=10, pady=(0, 8))
+            self._button(links, "Fonte", lambda url=spec.source_url: self.open_link(url)).pack(side="left", padx=(0, 3))
+            self._button(links, "Licenza", lambda url=spec.license_url: self.open_link(url)).pack(side="left", padx=3)
+            if spec.clarification_url:
+                contact = self._button(
+                    links, "Contatta autore", lambda url=spec.clarification_url: self.open_link(url)
+                )
+                contact.pack(side="left", padx=3)
+                self.clarification_buttons[component_id] = contact
             if spec.donation_url:
-                self._button(row, "Sostieni autore", lambda url=spec.donation_url: self.open_link(url)).pack(side="left", padx=3)
+                self._button(links, "Sostieni autore", lambda url=spec.donation_url: self.open_link(url)).pack(side="left", padx=3)
 
         bottom = tk.Frame(self.window, bg=BG)
         bottom.pack(fill="x", padx=18, pady=(9, 15))
@@ -118,10 +142,41 @@ class ComponentManagerDialog:
 
     def _refresh_install_buttons(self):
         for component_id, button in self.install_buttons.items():
-            if self.active_component is not None or not self.scan_complete:
+            if self.active_component is not None or component_id not in self.scanned_components:
                 button.configure(state="disabled")
+                self.remove_buttons[component_id].configure(state="disabled")
                 continue
-            button.configure(state="normal" if self.status_vars[component_id].get() != "Installato · verificato" else "disabled")
+            state = self.component_states.get(component_id, "unknown")
+            button.configure(state="disabled" if state == "installed" else "normal")
+            self.remove_buttons[component_id].configure(
+                state="normal" if state in ("installed", "corrupt") else "disabled"
+            )
+
+    def focus_component(self, component_id):
+        if component_id not in self.card_widgets:
+            return
+        self.focused_component_id = component_id
+
+        def reveal():
+            card = self.card_widgets.get(component_id)
+            if card is None or not self.window.winfo_exists():
+                return
+            self.window.deiconify()
+            self.window.lift()
+            self.window.focus_force()
+            self.window.update_idletasks()
+            content_height = max(1, self.cards.winfo_height())
+            self.canvas.yview_moveto(max(0.0, card.winfo_y() / content_height))
+            for key, widget in self.card_widgets.items():
+                widget.configure(
+                    highlightbackground=ACCENT if key == component_id else "#46515e",
+                    highlightthickness=3 if key == component_id else 1,
+                )
+            button = self.install_buttons.get(component_id)
+            if button is not None:
+                button.focus_set()
+
+        self.window.after_idle(reveal)
 
     def _confirm(self, component_id):
         spec = COMPONENTS[component_id]
@@ -129,9 +184,18 @@ class ComponentManagerDialog:
             f"Componente: {spec.name}\nAutore: {spec.author}\nLicenza dichiarata: {spec.license_name}\n"
             f"Dimensione: {spec.size_label}\nFonte del download: {spec.source_url}\n"
             f"Attribuzione: {spec.attribution}\n\n{spec.use_note}\n\n"
-            "Vuoi scaricare e installare questo file? Il modello non viene incluso nel repository dell'app."
+            "Vuoi scaricare e installare questo componente? Non è incluso nel repository o nell'installer dell'app."
         )
-        return messagebox.askyesno("Installa componente IA", details, parent=self.window)
+        return messagebox.askyesno("Installa componente esterno", details, parent=self.window)
+
+    def _confirm_remove(self, component_id):
+        spec = COMPONENTS[component_id]
+        details = (
+            f"Vuoi disinstallare {spec.name}?\n\n"
+            "Verranno rimossi solo i file registrati per questo componente. "
+            "Documenti, progetti e gli altri modelli resteranno intatti."
+        )
+        return messagebox.askyesno("Disinstalla componente esterno", details, parent=self.window)
 
     def install(self, component_id):
         if self.active_component is not None or not self._confirm(component_id):
@@ -156,9 +220,31 @@ class ComponentManagerDialog:
             except DownloadCancelled:
                 self.messages.put(("cancelled", component_id))
             except Exception as error:
-                self.messages.put(("error", component_id, str(error)))
+                self.messages.put(("error", component_id, "".join(traceback.format_exception(error))))
 
         threading.Thread(target=worker, name=f"install-{component_id}", daemon=True).start()
+
+    def remove(self, component_id):
+        if self.active_component is not None or not self._confirm_remove(component_id):
+            return
+        self.active_component = component_id
+        self.cancel_event = None
+        self.status_vars[component_id].set("Rimozione in corso…")
+        self.transfer_status.set(f"Disinstallazione di {COMPONENTS[component_id].name}…")
+        self.progress.stop()
+        self.progress.configure(mode="indeterminate", maximum=100, value=0)
+        self.progress.start(12)
+        self.cancel_button.configure(state="disabled")
+        self._refresh_install_buttons()
+
+        def worker():
+            try:
+                destination = remove_component(component_id)
+                self.messages.put(("removed", component_id, str(destination)))
+            except Exception as error:
+                self.messages.put(("remove_error", component_id, "".join(traceback.format_exception(error))))
+
+        threading.Thread(target=worker, name=f"remove-{component_id}", daemon=True).start()
 
     def cancel_download(self):
         if self.cancel_event is not None:
@@ -189,6 +275,9 @@ class ComponentManagerDialog:
                     "corrupt": "File presente ma non valido · reinstalla",
                 }.get(status, "Stato sconosciuto")
                 self.status_vars[component_id].set(translated)
+                self.component_states[component_id] = status
+                self.scanned_components.add(component_id)
+                self._refresh_install_buttons()
             elif kind == "scan_done":
                 self.scan_complete = True
                 self._refresh_install_buttons()
@@ -202,23 +291,38 @@ class ComponentManagerDialog:
                     self.progress.configure(mode="indeterminate")
                     self.progress.start(12)
                     self.transfer_status.set(f"Scaricati {downloaded // (1024 * 1024)} MiB")
-            elif kind in ("installed", "cancelled", "error"):
+            elif kind in ("installed", "cancelled", "error", "removed", "remove_error"):
                 _, component_id, *details = event
                 self.active_component = None
                 self.cancel_event = None
                 self.progress.stop()
-                self.progress.configure(mode="determinate", maximum=100, value=100 if kind == "installed" else 0)
+                self.progress.configure(mode="determinate", maximum=100, value=100 if kind in ("installed", "removed") else 0)
                 self.cancel_button.configure(state="disabled")
                 if kind == "installed":
+                    self.component_states[component_id] = "installed"
                     self.status_vars[component_id].set("Installato · verificato")
                     self.transfer_status.set(f"Installazione completata: {details[0]}")
+                elif kind == "removed":
+                    self.component_states[component_id] = "missing"
+                    self.status_vars[component_id].set("Non installato")
+                    self.transfer_status.set(f"Componente disinstallato: {details[0]}")
                 elif kind == "cancelled":
                     self.status_vars[component_id].set("Download annullato")
                     self.transfer_status.set("Download annullato. Puoi riprovare.")
+                elif kind == "remove_error":
+                    self.status_vars[component_id].set({
+                        "installed": "Installato · verificato",
+                        "corrupt": "File presente ma non valido · reinstalla",
+                        "missing": "Non installato",
+                    }.get(self.component_states.get(component_id), "Stato sconosciuto"))
+                    self.transfer_status.set("Disinstallazione non riuscita")
+                    self.focus_component(component_id)
+                    messagebox.showerror("Disinstallazione componente", details[0], parent=self.window)
                 else:
                     self.status_vars[component_id].set("Installazione non riuscita")
                     self.transfer_status.set("Installazione non riuscita · puoi riprovare")
-                    messagebox.showerror("Installazione componente IA", details[0], parent=self.window)
+                    self.focus_component(component_id)
+                    messagebox.showerror("Installazione componente", details[0], parent=self.window)
                 self._refresh_install_buttons()
                 if self.closing:
                     self._destroy()

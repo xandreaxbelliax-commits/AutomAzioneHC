@@ -7,12 +7,125 @@ import tkinter as tk
 from app_paths import user_config_path
 from video_tools import _atomic_json
 
-STEP_KEYS=('recognize','invert_first','delete_first','select_layer','invert_second','expand_enabled','delete_second','repeat_cleanup')
+STEP_KEYS=('recognize','invert','delete','select_layer','expand','contract','feather','repeat_cleanup')
+STEP_LABELS={
+    'recognize':'Riconosci soggetto con InSPyReNet',
+    'invert':'Inverti selezione',
+    'delete':'Cancellazione',
+    'select_layer':'Seleziona pixel del livello',
+    'expand':'Espandi selezione',
+    'contract':'Contrai selezione',
+    'feather':'Applica sfumatura',
+    'repeat_cleanup':'Ripeti espansione + cancellazione',
+}
+LEGACY_STEP_KEYS=('recognize','invert_first','delete_first','select_layer','invert_second','expand_enabled','delete_second','repeat_cleanup')
+
+def _step(identifier,action,enabled=True,**options):
+    return dict(id=identifier,action=action,enabled=bool(enabled),**options)
+
+def default_workflow():
+    return [
+        _step('recognize','recognize'),
+        _step('invert_first','invert'),
+        _step('delete_1','delete',count=3),
+        _step('select_layer','select_layer'),
+        _step('invert_second','invert'),
+        _step('expand','expand'),
+        _step('delete_2','delete',count=1),
+        _step('repeat_cleanup','repeat_cleanup',enabled=False,count=1,amount=.6,flatten=False),
+    ]
+
+DEFAULT_STEP_ORDER=[item['id'] for item in default_workflow()]
+
+def normalize_workflow(config):
+    """Load current workflow rows, migrating the older fixed first/second format."""
+    stored=config.get('workflow')
+    if isinstance(stored,list):
+        result=[];used=set();delete_number=0
+        for raw in stored:
+            if not isinstance(raw,dict):continue
+            action=raw.get('action')
+            if action not in STEP_KEYS or action=='recognize':continue
+            identifier=str(raw.get('id') or action)
+            if identifier in used:identifier=f'{action}_{len(result)+1}'
+            if action=='delete':
+                delete_number+=1
+                count=int(raw.get('count',1))
+                if not 1<=count<=100:count=1
+            elif action=='repeat_cleanup':
+                count=int(raw.get('count',1));amount=float(str(raw.get('amount',.6)).replace(',','.'))
+                if not 1<=count<=100:count=1
+                if not math.isfinite(amount) or not 0<=amount<=200:amount=.6
+                raw=dict(raw,count=count,amount=amount,flatten=bool(raw.get('flatten',False)))
+            elif action=='feather':
+                amount=float(str(raw.get('amount',1.0)).replace(',','.'))
+                if not math.isfinite(amount) or not 0<=amount<=100:amount=1.0
+                raw=dict(raw,amount=amount)
+            result.append(_step(identifier,action,bool(raw.get('enabled',True)),**{
+                key:raw[key] for key in ('count','amount','flatten') if key in raw
+            }))
+            used.add(identifier)
+        recognition=_step('recognize','recognize',True)
+        return [recognition,*result]
+
+    # Old projects and presets used fixed names and a shared `steps` map.
+    old_order=config.get('step_order')
+    if not isinstance(old_order,(list,tuple)):old_order=LEGACY_STEP_KEYS
+    old_flags=config.get('steps',{}) if isinstance(config.get('steps',{}),dict) else {}
+    defaults={item['id']:item for item in default_workflow()}
+    converted=[];delete_number=0;invert_number=0;seen=set()
+    for old in old_order:
+        if old=='recognize':continue
+        if old=='delete_first':action='delete';identifier='delete_1';delete_number+=1;count=int(config.get('first_count',3))
+        elif old=='delete_second':action='delete';identifier='delete_2';delete_number+=1;count=int(config.get('second_count',1))
+        elif old in ('invert_first','invert_second'):
+            action='invert';identifier=old;invert_number+=1
+        elif old=='expand_enabled':action='expand';identifier='expand'
+        elif old in ('select_layer','repeat_cleanup'):action=old;identifier=old
+        else:continue
+        if identifier in seen:continue
+        source=defaults.get(old,{})
+        enabled=bool(old_flags.get(old,source.get('enabled',True)))
+        options={}
+        if action=='delete':options['count']=count if 1<=count<=100 else 1
+        if action=='repeat_cleanup':
+            options.update(count=int(config.get('cleanup_count',1)),amount=float(str(config.get('cleanup_expand',.6)).replace(',','.')),flatten=bool(config.get('cleanup_flatten',config.get('selection_flatten',False))))
+        converted.append(_step(identifier,action,enabled,**options));seen.add(identifier)
+    return [_step('recognize','recognize',True),*converted]
+
+def normalize_step_order(config):
+    return [item['id'] for item in normalize_workflow(config)]
+
+def insert_workflow_step(workflow,item,position):
+    result=deepcopy(list(workflow));index=max(1,min(len(result),int(position)-1))
+    result.insert(index,deepcopy(item));return result
+
+def add_step(order,key,position=None):
+    """Compatibility helper for ordered action IDs; position is zero-based."""
+    result=list(order)
+    if key=='recognize' or (key!='delete' and key in result):return result
+    index=len(result) if position is None else max(1,min(len(result),int(position)))
+    result.insert(index,key);return result
+
+def remove_step(order,index):
+    result=list(order)
+    if 0<=index<len(result) and result[index]!='recognize':result.pop(index)
+    return result
+
+def move_step(order,index,direction):
+    result=list(order);target=index+direction
+    if 0<=index<len(result) and (result[index]=='recognize' or (0<=target<len(result) and result[target]=='recognize')):return result
+    if 0<=index<len(result) and 0<=target<len(result):result[index],result[target]=result[target],result[index]
+    return result
+
 def default_preset():
-    return dict(cleanup_count=1,cleanup_expand=.6,version=4,model='inspyrenet-onnx',independent_selection=True,control=False,crop_content=False,export=False,first_count=3,second_count=1,expand=.2,steps={k:k!='repeat_cleanup' for k in STEP_KEYS},mask=[0,255,0,0,0,0],clean=False,export_format='PNG trasparente',folder_save=True,folder_recursive=False,video_every=1,upscale=dict(enabled=False,model='Real-ESRGAN — generale',factor=4,tile=96,device='Auto'))
+    workflow=default_workflow()
+    return dict(cleanup_count=1,cleanup_expand=.6,cleanup_flatten=False,version=6,model='inspyrenet-onnx',independent_selection=True,control=True,crop_content=False,export=False,first_count=3,second_count=1,expand=.2,steps={k:any(item['action']==k and item['enabled'] for item in workflow) for k in STEP_KEYS},workflow=workflow,step_order=[item['id'] for item in workflow],mask=[0,255,0,0,0,0],clean=False,export_format='PNG trasparente',folder_save=True,folder_recursive=False,video_every=1,upscale=dict(enabled=False,model='Real-ESRGAN — generale',factor=4,tile=96,device='Auto'))
 
 def validate_preset(config):
-    result=default_preset();result.update(deepcopy(config));result['steps']={k:bool(config.get('steps',{}).get(k,k!='repeat_cleanup')) for k in STEP_KEYS}
+    result=default_preset();result.update(deepcopy(config));result['workflow']=normalize_workflow(config);result['step_order']=[item['id'] for item in result['workflow']]
+    result['steps']={key:any(item['action']==key and item['enabled'] for item in result['workflow']) for key in STEP_KEYS}
+    result['steps']['recognize']=True
     from automation import cleanup_parameters
     result['cleanup_count'],result['cleanup_expand']=cleanup_parameters(config)
     result['cleanup_flatten']=bool(config.get('cleanup_flatten',config.get('selection_flatten',False)))
@@ -135,7 +248,8 @@ class PresetUI:
         self.automation_cleanup_count.set(str(config['cleanup_count']));self.automation_cleanup_expand.set(str(config['cleanup_expand']))
         self.automation_cleanup_flatten.set(config['cleanup_flatten'])
         for key,var in [('independent_selection',self.independent_selection),('control',self.automation_control),('crop_content',self.automation_crop),('export',self.automation_export),('expand',self.automation_expand),('first_count',self.automation_first_count),('second_count',self.automation_second_count),('clean',self.clean),('export_format',self.export_format),('folder_save',self.folder_save),('video_every',self.video_every)]:var.set(config[key])
-        for key,var in self.automation_steps.items():var.set(config['steps'][key])
+        self.set_automation_workflow(config['workflow'])
+        if hasattr(self,'automation_sequence_rows'):self.refresh_automation_steps()
         for var,value in zip([self.low,self.high,self.edge,self.feather,self.border_width,self.border_transparency],config['mask']):var.set(value)
         for key,var in [('enabled',self.folder_upscale_enabled),('model',self.folder_upscale_model),('factor',self.folder_upscale_factor),('tile',self.folder_upscale_tile),('device',self.folder_upscale_device)]:var.set(config['upscale'][key])
         changed=self.folder_recursive.get()!=bool(config['folder_recursive']);self.folder_recursive.set(bool(config['folder_recursive']))
