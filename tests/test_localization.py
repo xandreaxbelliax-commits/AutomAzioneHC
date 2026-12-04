@@ -26,7 +26,8 @@ class LocalizationTests(unittest.TestCase):
 
     def test_release_brand_and_layer_actions_are_localized_safely(self):
         phrases = (
-            "☕ Dona", "Copia livelli interi", "Rifletti orizzontale",
+            "☕ Dona", "Riconosci IA", "Rimuovi sfondo", "Upscale IA",
+            "Copia livelli interi", "Rifletti orizzontale",
             "Rifletti verticale", "Ruota 90° orario", "Ruota 90° antiorario",
             "Unisci selezionati",
         )
@@ -35,8 +36,198 @@ class LocalizationTests(unittest.TestCase):
                 continue
             localization.set_language(code)
             self.assertEqual(localization.tr("AutomAzioneHC"), "AutomAzioneHC", code)
+            for source, translated in localization._CORE.get(code, {}).items():
+                if "AutomAzioneHC" in source:
+                    self.assertIn("AutomAzioneHC", translated, (code, source, translated))
             for phrase in phrases:
                 self.assertNotEqual(localization.tr(phrase), phrase, (code, phrase))
+
+    def test_external_component_copy_is_localized_without_translating_names(self):
+        from external_components import COMPONENTS
+
+        specs = tuple(COMPONENTS.values())
+        categories = {spec.category.upper() for spec in specs}
+        for code, _name in localization.LANGUAGES:
+            if code == "it":
+                continue
+            localization.set_language(code)
+            for category in categories:
+                # VIDEO is already the correct spelling in English and
+                # Indonesian; every other category must have a translation.
+                if category == "VIDEO" and code in {"en", "id"}:
+                    self.assertEqual(localization.tr(category), category, (code, category))
+                else:
+                    self.assertNotEqual(localization.tr(category), category, (code, category))
+            for spec in specs:
+                self.assertNotEqual(localization.tr(spec.description), spec.description,
+                                    (code, spec.name, "description"))
+                translated_note = localization.tr(spec.use_note)
+                self.assertNotEqual(translated_note, spec.use_note, (code, spec.name, "use_note"))
+                for url in re.findall(r"https?://\S+", spec.use_note):
+                    self.assertIn(url.rstrip(".,;:"), translated_note, (code, spec.name, url))
+                self.assertEqual(localization.tr(spec.name), spec.name, (code, spec.name))
+
+    def test_remaining_generated_ui_labels_are_localized_in_every_language(self):
+        color_names = (
+            "Giallo", "Verde", "Rosso", "Blu", "Arancione", "Viola", "Rosa",
+            "Celeste", "Marrone", "Grigio",
+        )
+        generated = [f"{index * 10 + 1}–{(index + 1) * 10}% {name}"
+                     for index, name in enumerate(color_names)]
+        generated.extend((
+            "Colore di primo piano · seleziona tonalità e saturazione",
+            "Colore di sfondo · seleziona tonalità e saturazione",
+            "Puoi anche campionare il colore primo piano direttamente sulla tela.",
+            "Puoi anche campionare il colore sfondo direttamente sulla tela.",
+            "Colore di primo piano campionato: #abcdef",
+            "Colore di sfondo campionato: #abcdef",
+            "Sposta nel gruppo Livelli / Video",
+            "Sposta nel gruppo Strumenti / Automazioni",
+            "FINESTRA · Strumenti",
+            "FINESTRA · Barra comandi",
+            "example.png  ·  data non disponibile",
+            "Frame 7",
+            "Frame 3/20 • elaborato",
+            "Frame 3/20 • originale",
+            "Frame 8: elaborazione interrotta.",
+            "Automazione completata solo sul frame 9.",
+        ))
+        for code, _name in localization.LANGUAGES:
+            if code == "it":
+                continue
+            localization.set_language(code)
+            for source in generated:
+                band = re.fullmatch(r"(\d+)–(\d+)% (.+)", source)
+                if band:
+                    expected = f"{band.group(1)}–{band.group(2)}% {localization.tr(band.group(3))}"
+                    self.assertEqual(localization.tr(source), expected, (code, source))
+                    continue
+                if source == "Frame 7" and code in {"en", "id"}:
+                    self.assertEqual(localization.tr(source), source, (code, source))
+                else:
+                    self.assertNotEqual(localization.tr(source), source, (code, source))
+            for source, untranslated in (
+                ("Colore di primo piano · seleziona tonalità e saturazione", "primo piano"),
+                ("Colore di sfondo · seleziona tonalità e saturazione", "sfondo"),
+                ("Puoi anche campionare il colore primo piano direttamente sulla tela.", "primo piano"),
+                ("Puoi anche campionare il colore sfondo direttamente sulla tela.", "sfondo"),
+                ("Sposta nel gruppo Livelli / Video", "Livelli / Video"),
+                ("Sposta nel gruppo Strumenti / Automazioni", "Strumenti / Automazioni"),
+                ("FINESTRA · Strumenti", "Strumenti"),
+                ("FINESTRA · Barra comandi", "Barra comandi"),
+                ("example.png  ·  data non disponibile", "data non disponibile"),
+            ):
+                self.assertNotIn(untranslated, localization.tr(source), (code, source))
+            self.assertIn("example.png", localization.tr("example.png  ·  data non disponibile"), code)
+            self.assertEqual(localization.tr("AutomAzioneHC"), "AutomAzioneHC", code)
+
+    def test_history_session_hint_never_mentions_photoshop(self):
+        source = "La cronologia è della sessione: chiudendo il documento si azzera."
+        for code, _name in localization.LANGUAGES:
+            localization.set_language(code)
+            hint = localization.tr(source)
+            if code != "it":
+                self.assertNotEqual(hint, source, code)
+            self.assertNotIn("Photoshop", hint, code)
+            self.assertNotIn("photoshop", hint.lower(), code)
+
+    def test_removed_history_comparison_phrase_is_absent_from_generated_catalog(self):
+        obsolete = "La cronologia è della sessione: chiudendo il documento si azzera, come in Photoshop."
+        for code, entries in localization._GENERATED_CATALOG.items():
+            self.assertFalse(any(obsolete == key for key in entries), code)
+            self.assertFalse(any("photoshop" in value.lower() for value in entries.values()), code)
+
+    def test_panel_context_menu_labels_are_localized_in_real_tk_menu(self):
+        try:
+            import tkinter as tk
+            root = tk.Tk()
+        except Exception as error:
+            self.skipTest(f"Tk is unavailable: {error}")
+        root.withdraw()
+        try:
+            localization.install_tk("en")
+            for code, _name in localization.LANGUAGES:
+                localization.set_language(code, root)
+                for target in ("Livelli / Video", "Strumenti / Automazioni"):
+                    menu = tk.Menu(root, tearoff=False)
+                    labels = localization.panel_tab_context_menu_labels(
+                        target, include_before=True, include_after=True
+                    )
+                    for label in labels:
+                        menu.add_command(label=label)
+                    actual = tuple(menu.entrycget(index, "label") for index in range(menu.index("end") + 1))
+                    self.assertEqual(actual, labels, (code, target))
+                    if code != "it":
+                        self.assertNotIn(target, " ".join(actual), (code, target, actual))
+                        self.assertNotIn("Sposta scheda", " ".join(actual), (code, actual))
+            localization.set_language("it", root)
+        finally:
+            root.destroy()
+
+    def test_history_action_is_present_in_wide_and_compact_toolbars_and_tabs_are_full(self):
+        app_source = (Path(__file__).parents[1] / "app.py").read_text(encoding="utf-8")
+        self.assertIn("('⟲ Storia',self.open_edit_history)", app_source)
+        self.assertIn("'⟲ Storia','☕ Dona'", app_source)
+        self.assertIn("add_commandbar_widget(button,padx=2)", app_source)
+        try:
+            import tkinter as tk
+            from tkinter import ttk
+            root = tk.Tk()
+        except Exception as error:
+            self.skipTest(f"Tk is unavailable: {error}")
+        root.withdraw()
+        try:
+            localization.install_tk("en")
+            history_button = ttk.Button(root, text="⟲ Storia")
+            source_tabs = ("IA", "Proprietà", "Selezione", "Automazioni", "Cartella", "Storia")
+            notebook = ttk.Notebook(root)
+            children = []
+            for name in source_tabs:
+                child = ttk.Frame(notebook)
+                children.append(child)
+                notebook.add(child, text=name)
+            for code, _name in localization.LANGUAGES:
+                localization.set_language(code, root)
+                self.assertEqual(history_button.cget("text"), localization.tr("⟲ Storia"), code)
+                actual_tabs = tuple(notebook.tab(child, "text") for child in children)
+                self.assertEqual(actual_tabs, tuple(localization.tr(name) for name in source_tabs), code)
+                self.assertNotIn("Prop.", actual_tabs, code)
+                self.assertNotIn("Sel.", actual_tabs, code)
+        finally:
+            root.destroy()
+
+    def test_tooltips_and_frame_ui_labels_are_localized_in_every_language(self):
+        from tool_icons import TOOLS
+        from app import PAINT_COLOR_NAMES, PAINT_COLORS
+
+        tips = (
+            "Trascina la maniglia su uno dei quattro bordi per spostare la barra. Clic destro per scegliere finestra, dock o scheda; l’anteprima mostra il rilascio.",
+            "Trascina la maniglia su un bordo per mettere Strumenti in alto, in basso o ai lati; vicino a Video/Livelli puoi agganciarla sopra, sotto o ai lati. Clic destro per scegliere la posizione.",
+            "Anteprima IA non applicata. Clicca per aprire i comandi Annulla, Cancella sfondo o Mantieni selezione.",
+            "Naviga: trascina per spostare la vista; con selezione automatica clicca e trascina un livello/frame.",
+            "Sposta livello o frame selezionati sulla tela.",
+            "Trascina per spostare il bordo della selezione; i pixel dell’immagine restano fermi.",
+            "Taglia e sposta i pixel coperti dalla selezione; la selezione segue lo spostamento.",
+            "Campiona un pixel: la selezione indica la percentuale di quel colore presente nei pixel.",
+            "Trascina le icone per riordinarle",
+            "Alt sulla tela: contagocce",
+            "Tasto centrale:\nsposta la vista\n\nRotella: zoom\nCtrl+rotella: ↔\nShift+rotella: ↕",
+            "Trascina la scheda per riordinarla o spostarla nell’altro gruppo; doppio clic per staccarla. Menu destro: chiudi o sposta. Visualizza la riapre.",
+            "Aggancia durante lo spostamento a bordi e centro della tela, guide trascinate dai righelli e tacche principali.",
+        )
+        explicitly_tipped = {"Naviga", "Sposta livello", "Sposta selezione",
+                             "Sposta pixel selezionati", "Selezione per intensità"}
+        generic_tips = tuple(f"{name} · Trascina per riordinare"
+                             for name in TOOLS if name not in explicitly_tipped)
+        for code, _name in localization.LANGUAGES:
+            if code == "it":
+                continue
+            localization.set_language(code)
+            for source in tips + generic_tips:
+                self.assertNotEqual(localization.tr(source), source, (code, source))
+            for name, color in zip(PAINT_COLOR_NAMES, PAINT_COLORS):
+                self.assertEqual(localization.tr(f"{name} · {color}"),
+                                 f"{localization.tr(name)} · {color}", (code, name, color))
 
     def test_installer_error_and_uninstall_texts_cover_all_languages(self):
         installer_text = (Path(__file__).parents[1] / "packaging" / "installer-localization.nsh").read_text(encoding="utf-8")
@@ -57,7 +248,7 @@ class LocalizationTests(unittest.TestCase):
 
     def test_remaining_visible_ui_phrases_are_localized(self):
         phrases = (
-            "Palette colori  ▸", "Calamita ON", "Pausa",
+            "Palette colori  ▸", "Calamita ON", "Calamita OFF", "Pausa",
             "Risultato non disponibile", "Nessun riferimento",
             "Spingi sposta i pixel seguendo la direzione del tratto.",
             "Ricostruisci riduce gradualmente le deformazioni sotto il pennello.",
@@ -109,6 +300,33 @@ class LocalizationTests(unittest.TestCase):
         for code, expected in expected_windows.items():
             localization.set_language(code)
             self.assertEqual(localization.tr("FINESTRA · TOOLBOX"), expected, code)
+
+    def test_donation_dialog_copy_is_localized_and_preserves_brand_and_paypal(self):
+        body = (
+            "Se AutomAzioneHC ti evita qualche clic o il mouse in sciopero, "
+            "puoi sostenere sviluppo e manutenzione.\n\n"
+            "Anche 2 spicci fanno la differenza.\n\n"
+            "È facoltativo: puoi continuare senza donare.\n"
+            "Niente paywall, niente ricatto cyberpunk."
+        )
+        phrases = (
+            "Sostieni AutomAzioneHC",
+            "Il programma è gratis e open source. Il caffè, purtroppo, no.",
+            body,
+            "Grazie per la collaborazione e goditi il programma.",
+            "☕ Dona", "☕ Dona con PayPal", "Dona con PayPal", "Chiudi",
+        )
+        for code, _name in localization.LANGUAGES:
+            localization.set_language(code)
+            for source in phrases:
+                translated = localization.tr(source)
+                if code != "it":
+                    self.assertNotEqual(translated, source, (code, source))
+                self.assertNotIn("Photoshop", translated, (code, source))
+            self.assertIn("AutomAzioneHC", localization.tr("Sostieni AutomAzioneHC"), code)
+            self.assertIn("AutomAzioneHC", localization.tr(body), code)
+            self.assertIn("PayPal", localization.tr("☕ Dona con PayPal"), code)
+            self.assertEqual("paypal.me/6Sh6in6", localization.tr("paypal.me/6Sh6in6"), code)
 
     def test_unknown_text_falls_back_without_changing_user_content(self):
         localization.set_language("es")
@@ -417,6 +635,11 @@ class LocalizationTests(unittest.TestCase):
             dialog = tk.Toplevel(root)
             dialog.title("Bilanciamento colore")
             self.assertEqual(dialog.title(), "Color balance")
+            detached = tk.Frame(root)
+            detached.pack()
+            root.tk.call("wm", "manage", detached._w)
+            localization.set_window_title(detached, "Proprietà")
+            self.assertEqual(root.tk.call("wm", "title", detached._w), "Properties")
             label = tk.Label(dialog, text="")
             source = "Tutti i livelli vengono ingranditi mantenendo trasparenza e posizioni."
             refresh = lambda target: target.configure(text=localization.tr(source))
@@ -425,6 +648,7 @@ class LocalizationTests(unittest.TestCase):
             self.assertEqual(label.cget("text"), localization._CORE["en"][source])
             localization.set_language("fr", root)
             self.assertEqual(dialog.title(), "Balance des couleurs")
+            self.assertEqual(root.tk.call("wm", "title", detached._w), "Propriétés")
             self.assertEqual(label.cget("text"), localization._CORE["fr"][source])
             localization.set_language("en", root)
             self.assertEqual(dialog.title(), "Color balance")

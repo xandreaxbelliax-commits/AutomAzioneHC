@@ -1,3 +1,4 @@
+# Release build and publication gates: see ../RELEASE-BUILD-CHECKLIST.md.
 param(
     [string]$PythonExe = "python",
     [string]$EnvironmentDirectory = ".venv-release-312",

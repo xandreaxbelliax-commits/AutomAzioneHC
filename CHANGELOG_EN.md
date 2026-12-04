@@ -2,6 +2,14 @@
 
 [Italian](CHANGELOG.md) · [English](CHANGELOG_EN.md)
 
+## 0.1.17 · December 4, 2026
+
+- Completed remaining translations in the Donate window, tooltips, component descriptions, context menus and compact toolbar.
+- History stays visible in the main toolbar; Properties and Selection tabs use full labels in all languages.
+- Generated frame and panel labels follow the selected language; the AutomAzioneHC product name remains unchanged.
+- The uninstaller restores the chosen language, and the initial language picker is translated in all 11 languages.
+- Added bilingual guides for maintaining translations and building/publishing the Release variant.
+
 ## 0.1.16 · December 4, 2026 · test candidate
 
 - Completed localization of the “Copy Full Layers” menu item and installer error and uninstall messages in all 11 languages.

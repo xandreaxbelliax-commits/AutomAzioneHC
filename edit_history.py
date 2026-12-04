@@ -61,7 +61,7 @@ class EditHistory:
         ttk.Button(row,text='Ripristina snapshot',command=self.restore_selected_snapshot).pack(side='left',expand=True,fill='x')
         ttk.Button(row,text='Rinomina',command=self.rename_selected_snapshot).pack(side='left',padx=3)
         ttk.Button(row,text='Elimina',command=self.delete_selected_snapshot).pack(side='left')
-        ttk.Label(panel,text='La cronologia è della sessione: chiudendo il documento si azzera, come in Photoshop.',
+        ttk.Label(panel,text='La cronologia è della sessione: chiudendo il documento si azzera.',
                   wraplength=300).pack(anchor='w',pady=(4,0))
         self.refresh()
 

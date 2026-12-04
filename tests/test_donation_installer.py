@@ -129,7 +129,11 @@ class InstallerDonationPromptTests(unittest.TestCase):
 
         self.assertIn("!insertmacro MUI_LANGDLL_DISPLAY", on_init)
         self.assertIn("!define MUI_LANGDLL_ALLLANGUAGES", script)
-        self.assertIn("!define MUI_LANGDLL_ALWAYSSHOW", script)
+        self.assertIn("!define MUI_LANGDLL_ALWAYSSHOW", on_init)
+        self.assertLess(on_init.index("!define MUI_LANGDLL_ALWAYSSHOW"), on_init.index("!insertmacro MUI_LANGDLL_DISPLAY"))
+        self.assertLess(on_init.index("!insertmacro MUI_LANGDLL_DISPLAY"), on_init.index("!undef MUI_LANGDLL_ALWAYSSHOW"))
+        self.assertIn('!define MUI_LANGDLL_WINDOWTITLE "$(INSTALLER_LANGUAGE_TITLE)"', script)
+        self.assertIn('!define MUI_LANGDLL_INFO "$(INSTALLER_LANGUAGE_INFO)"', script)
         self.assertIn("Call MapInstallerLanguageToAppCode", on_init)
         self.assertNotIn("Page custom AppLanguagePageShow", script)
         for code, nsis_language in expected:
@@ -137,6 +141,27 @@ class InstallerDonationPromptTests(unittest.TestCase):
             self.assertIn(f'StrCpy $AppLanguageCode "{code}"', mapping)
 
         self.assertIn('FileOpen $0 "$LOCALAPPDATA\\AutomAzioneHC\\config\\language.json" "w"', script)
+
+    def test_installer_language_prompt_is_translated_for_all_eleven_languages(self):
+        localized = (ROOT / "packaging" / "installer-localization.nsh").read_text(encoding="utf-8")
+        languages = (
+            "Italian", "English", "SimpChinese", "Hindi", "Spanish", "Arabic",
+            "French", "PortugueseBR", "Indonesian", "Bengali", "Urdu",
+        )
+        for key in ("INSTALLER_LANGUAGE_TITLE", "INSTALLER_LANGUAGE_INFO"):
+            for language in languages:
+                self.assertIn(f"LangString {key} ${{LANG_{language}}}", localized)
+
+    def test_uninstaller_restores_saved_language_without_forcing_a_second_choice(self):
+        script = (ROOT / "packaging" / "AutomAzioneHC.nsi").read_text(encoding="utf-8")
+        on_init = script.split("Function .onInit", 1)[1].split("FunctionEnd", 1)[0]
+        un_on_init = script.split("Function un.onInit", 1)[1].split("FunctionEnd", 1)[0]
+
+        self.assertIn("!insertmacro MUI_UNGETLANGUAGE", un_on_init)
+        self.assertLess(un_on_init.index("!insertmacro MUI_UNGETLANGUAGE"), un_on_init.index("ReadRegStr $0"))
+        self.assertIn("!define MUI_LANGDLL_ALWAYSSHOW", on_init)
+        self.assertIn("!undef MUI_LANGDLL_ALWAYSSHOW", on_init)
+        self.assertNotIn("!define MUI_LANGDLL_ALWAYSSHOW", un_on_init)
 
 
 if __name__ == "__main__":

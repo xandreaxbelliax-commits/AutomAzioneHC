@@ -1450,11 +1450,6 @@ CATALOG = {'ar': {'#000000': '#000000',
                                                                                                                                   'بسحب '
                                                                                                                                   'العرض.',
         'LIVELLI': 'المستويات',
-        'La cronologia è della sessione: chiudendo il documento si azzera, come in Photoshop.': 'التاريخ هو الجلسة: '
-                                                                                                'يؤدي إغلاق المستند '
-                                                                                                'إلى إعادة تعيينه، كما '
-                                                                                                'هو الحال في '
-                                                                                                'Photoshop.',
         'La finestra Liquify contiene Spingi, Ricostruisci, Leviga, Ruota oraria/antioraria, Sgonfia e Gonfia, oltre a raggio, intensità e velocità. La selezione limita la deformazione.': 'تحتوي '
                                                                                                                                                                                             'نافذة '
                                                                                                                                                                                             'Liquify '
@@ -4469,10 +4464,6 @@ CATALOG = {'ar': {'#000000': '#000000',
                                                                                                                                   'টেনে '
                                                                                                                                   'আনে।',
         'LIVELLI': 'স্তর',
-        'La cronologia è della sessione: chiudendo il documento si azzera, come in Photoshop.': 'ইতিহাসটি সেশনের: '
-                                                                                                'নথিটি বন্ধ করা '
-                                                                                                'ফটোশপের মতো এটিকে '
-                                                                                                'পুনরায় সেট করে।',
         'La finestra Liquify contiene Spingi, Ricostruisci, Leviga, Ruota oraria/antioraria, Sgonfia e Gonfia, oltre a raggio, intensità e velocità. La selezione limita la deformazione.': 'লিকুইফাই '
                                                                                                                                                                                             'উইন্ডোতে '
                                                                                                                                                                                             'পুশ, '
@@ -7560,10 +7551,6 @@ CATALOG = {'ar': {'#000000': '#000000',
                                                                                                                                   'the '
                                                                                                                                   'view.',
         'LIVELLI': 'LEVELS',
-        'La cronologia è della sessione: chiudendo il documento si azzera, come in Photoshop.': 'The history is of the '
-                                                                                                'session: closing the '
-                                                                                                'document resets it, '
-                                                                                                'like in Photoshop.',
         'La finestra Liquify contiene Spingi, Ricostruisci, Leviga, Ruota oraria/antioraria, Sgonfia e Gonfia, oltre a raggio, intensità e velocità. La selezione limita la deformazione.': 'The '
                                                                                                                                                                                             'Liquify '
                                                                                                                                                                                             'window '
@@ -10865,11 +10852,6 @@ CATALOG = {'ar': {'#000000': '#000000',
                                                                                                                                   'la '
                                                                                                                                   'vista.',
         'LIVELLI': 'NIVELES',
-        'La cronologia è della sessione: chiudendo il documento si azzera, come in Photoshop.': 'El historial es de la '
-                                                                                                'sesión: al cerrar el '
-                                                                                                'documento se '
-                                                                                                'reinicia, como en '
-                                                                                                'Photoshop.',
         'La finestra Liquify contiene Spingi, Ricostruisci, Leviga, Ruota oraria/antioraria, Sgonfia e Gonfia, oltre a raggio, intensità e velocità. La selezione limita la deformazione.': 'La '
                                                                                                                                                                                             'ventana '
                                                                                                                                                                                             'Licuar '
@@ -14342,12 +14324,6 @@ CATALOG = {'ar': {'#000000': '#000000',
                                                                                                                                   'la '
                                                                                                                                   'vue.',
         'LIVELLI': 'NIVEAUX',
-        'La cronologia è della sessione: chiudendo il documento si azzera, come in Photoshop.': "L'historique est "
-                                                                                                'celui de la session : '
-                                                                                                'la fermeture du '
-                                                                                                'document le '
-                                                                                                'réinitialise, comme '
-                                                                                                'dans Photoshop.',
         'La finestra Liquify contiene Spingi, Ricostruisci, Leviga, Ruota oraria/antioraria, Sgonfia e Gonfia, oltre a raggio, intensità e velocità. La selezione limita la deformazione.': 'La '
                                                                                                                                                                                             'fenêtre '
                                                                                                                                                                                             'Liquify '
@@ -18007,10 +17983,6 @@ CATALOG = {'ar': {'#000000': '#000000',
                                                                                                                                   'खींचता '
                                                                                                                                   'है.',
         'LIVELLI': 'स्तर',
-        'La cronologia è della sessione: chiudendo il documento si azzera, come in Photoshop.': 'इतिहास सत्र का है: '
-                                                                                                'दस्तावेज़ को बंद करने '
-                                                                                                'से यह फ़ोटोशॉप की तरह '
-                                                                                                'रीसेट हो जाता है।',
         'La finestra Liquify contiene Spingi, Ricostruisci, Leviga, Ruota oraria/antioraria, Sgonfia e Gonfia, oltre a raggio, intensità e velocità. La selezione limita la deformazione.': 'लिक्विफाई '
                                                                                                                                                                                             'विंडो '
                                                                                                                                                                                             'में '
@@ -21283,10 +21255,6 @@ CATALOG = {'ar': {'#000000': '#000000',
                                                                                                                                   'menyeret '
                                                                                                                                   'tampilan.',
         'LIVELLI': 'TINGKAT',
-        'La cronologia è della sessione: chiudendo il documento si azzera, come in Photoshop.': 'Sejarah sesi ini: '
-                                                                                                'menutup dokumen akan '
-                                                                                                'mengatur ulangnya, '
-                                                                                                'seperti di Photoshop.',
         'La finestra Liquify contiene Spingi, Ricostruisci, Leviga, Ruota oraria/antioraria, Sgonfia e Gonfia, oltre a raggio, intensità e velocità. La selezione limita la deformazione.': 'Jendela '
                                                                                                                                                                                             'Liquify '
                                                                                                                                                                                             'berisi '
@@ -24455,11 +24423,6 @@ CATALOG = {'ar': {'#000000': '#000000',
                                                                                                                                      'a '
                                                                                                                                      'visualização.',
            'LIVELLI': 'NÍVEIS',
-           'La cronologia è della sessione: chiudendo il documento si azzera, come in Photoshop.': 'O histórico é da '
-                                                                                                   'sessão: fechar o '
-                                                                                                   'documento o '
-                                                                                                   'reinicia, como no '
-                                                                                                   'Photoshop.',
            'La finestra Liquify contiene Spingi, Ricostruisci, Leviga, Ruota oraria/antioraria, Sgonfia e Gonfia, oltre a raggio, intensità e velocità. La selezione limita la deformazione.': 'A '
                                                                                                                                                                                                'janela '
                                                                                                                                                                                                'Liquify '
@@ -28047,10 +28010,6 @@ CATALOG = {'ar': {'#000000': '#000000',
                                                                                                                                   'گھسیٹتا '
                                                                                                                                   'ہے۔',
         'LIVELLI': 'لیولز',
-        'La cronologia è della sessione: chiudendo il documento si azzera, come in Photoshop.': 'تاریخ سیشن کی ہے: '
-                                                                                                'دستاویز کو بند کرنا '
-                                                                                                'فوٹوشاپ کی طرح اسے '
-                                                                                                'دوبارہ ترتیب دیتا ہے۔',
         'La finestra Liquify contiene Spingi, Ricostruisci, Leviga, Ruota oraria/antioraria, Sgonfia e Gonfia, oltre a raggio, intensità e velocità. La selezione limita la deformazione.': 'Liquify '
                                                                                                                                                                                             'ونڈو '
                                                                                                                                                                                             'میں '
@@ -30487,8 +30446,6 @@ CATALOG = {'ar': {'#000000': '#000000',
            'Istruzioni strumenti…': '工具说明...',
            "L'aggancio a guide e righelli si regola dal pulsante Calamita vicino ai righelli. Il tasto centrale trascina la vista.": '指南针和标尺的附件可通过标尺旁边的“磁铁”按钮进行调整。中间的按钮拖动视图。',
            'LIVELLI': '级别',
-           'La cronologia è della sessione: chiudendo il documento si azzera, come in Photoshop.': '会话的历史记录：关闭文档会重置它，就像在 '
-                                                                                                   'Photoshop 中一样。',
            'La finestra Liquify contiene Spingi, Ricostruisci, Leviga, Ruota oraria/antioraria, Sgonfia e Gonfia, oltre a raggio, intensità e velocità. La selezione limita la deformazione.': '“液化”窗口包含“推”、“重建”、“平滑”、“顺时针/逆时针旋转”、“放气”和“膨胀”，以及半径、强度和速度。该选择限制了变形。',
            'La finestra mostra se il modello è installato e permette di scegliere calcolo, dispositivo e dimensione delle porzioni.': '该窗口显示模型是否已安装，并允许您选择计算、设备和切片大小。',
            "La mano muove la visuale: con «Seleziona livello / frame con clic sulla tela» attivo, clicca un elemento visibile per attivarlo e trascinalo; se l'opzione è disattiva, il trascinamento sposta la vista. Il tasto centrale sposta sempre la vista; la rotella ingrandisce o riduce.": '手移动视图：在“通过单击画布选择图层/框架”活动状态下，单击可见元素以激活它并拖动它；如果该选项关闭，则拖动会移动视图。中心按钮始终移动视图；滚轮放大或缩小。',

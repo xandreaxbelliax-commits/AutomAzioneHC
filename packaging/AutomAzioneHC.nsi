@@ -35,13 +35,12 @@ ShowInstDetails show
 ShowUnInstDetails show
 
 !define MUI_ABORTWARNING
-!define MUI_LANGDLL_WINDOWTITLE "AutomAzioneHC - Lingua / Language"
-!define MUI_LANGDLL_INFO "Scegli la lingua dell'installer e dell'applicazione / Choose installer and application language."
+!define MUI_LANGDLL_WINDOWTITLE "$(INSTALLER_LANGUAGE_TITLE)"
+!define MUI_LANGDLL_INFO "$(INSTALLER_LANGUAGE_INFO)"
 !define MUI_LANGDLL_REGISTRY_ROOT HKCU
 !define MUI_LANGDLL_REGISTRY_KEY "Software\AutomAzioneHC\Install"
 !define MUI_LANGDLL_REGISTRY_VALUENAME "Language"
 !define MUI_LANGDLL_ALLLANGUAGES
-!define MUI_LANGDLL_ALWAYSSHOW
 !define MUI_ICON "${STAGE_DIR}\_internal\assets\automazionehc.ico"
 !define MUI_UNICON "${STAGE_DIR}\_internal\assets\automazionehc.ico"
 !define MUI_FINISHPAGE_RUN "$INSTDIR\AutomAzioneHC.exe"
@@ -85,7 +84,10 @@ Page custom DonationPageShow DonationPageLeave
 !include "installer-localization.nsh"
 
 Function .onInit
+  ; Show the picker for each setup run, but keep the uninstaller on its saved language.
+  !define MUI_LANGDLL_ALWAYSSHOW
   !insertmacro MUI_LANGDLL_DISPLAY
+  !undef MUI_LANGDLL_ALWAYSSHOW
   StrCpy $AppLanguageCode "it"
   Call MapInstallerLanguageToAppCode
   InitPluginsDir
@@ -242,6 +244,7 @@ Function FinishPageLeave
 FunctionEnd
 
 Function un.onInit
+  !insertmacro MUI_UNGETLANGUAGE
   ReadRegStr $0 HKCU "Software\AutomAzioneHC\Install" "InstallPath"
   StrCmp $0 "" un_invalid_install_path
   GetFullPathName $0 "$0"

@@ -323,7 +323,7 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         style.map('Donate.TButton',background=[('pressed','#6e168e'),('active','#ad37d2')],
                   foreground=[('disabled','#d4c7da')],bordercolor=[('focus','#20d9f2')])
         style.configure('TNotebook',background=canvas_bg,bordercolor=border,tabmargins=(2,2,2,0))
-        style.configure('TNotebook.Tab',padding=(10,6),background=surface_raised,foreground=muted_text,
+        style.configure('TNotebook.Tab',padding=(5,4),font=('Segoe UI',8),background=surface_raised,foreground=muted_text,
                         bordercolor=border,lightcolor=surface_raised,darkcolor=canvas_bg)
         style.map('TNotebook.Tab',background=[('selected','#414b56'),('active','#353b42')],
                   foreground=[('selected',text_color),('active',text_color)])
@@ -2995,7 +2995,7 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         self.video_history.append((set(self.video_enabled),set(self.video_deleted),dict(self.video_results),dict(self.video_offsets),tuple(self.video_info['size'])))
         self.video_history=self.video_history[-12:]
 
-    def refresh_video_list(self,changed_indices=None):
+    def refresh_video_list(self,changed_indices=None,force_rebuild=False):
         scroll=self.video_list.yview()[0];horizontal=self.video_list.xview()[0]
         old=[self.video_rows[row] for row in self.video_list.curselection() if row<len(self.video_rows)]
         old_set=set(old)
@@ -3022,13 +3022,13 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         else:
             changed=[row for row,index in enumerate(rows) if (index in previous)!=(index in self.video_enabled)] if same_rows else []
             self._video_list_enabled=set(self.video_enabled)
-        rebuild=not same_rows or len(changed)>64
+        rebuild=force_rebuild or not same_rows or len(changed)>64
         if rebuild:
-            labels=[f"[{'●' if index in self.video_enabled else '○'}] Frame {index}" for index in rows]
+            labels=[f"[{'●' if index in self.video_enabled else '○'}] {localization.tr(f'Frame {index}')}" for index in rows]
             self.video_list_items.set(tuple(labels))
         else:
             for row in changed:
-                index=rows[row];self.root.tk.call('lset',self.video_list_items._name,row,f"[{'●' if index in self.video_enabled else '○'}] Frame {index}")
+                index=rows[row];self.root.tk.call('lset',self.video_list_items._name,row,f"[{'●' if index in self.video_enabled else '○'}] {localization.tr(f'Frame {index}')}")
         if rebuild:
             self.video_list.selection_clear(0,'end');first=last=None
             for row in sorted(self.video_row_by_index[index] for index in old_set if index in self.video_row_by_index):
@@ -3484,7 +3484,7 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
                                 layer=candidate;layers[identity]=candidate
                 if layer is not None: layer.visible=target;changed_layers.append(layer);document_changed=True
                 else:stroke['missing_layers']=True
-                label=f"[{'●' if target else '○'}] Frame {index}"
+                label=f"[{'●' if target else '○'}] {localization.tr(f'Frame {index}')}"
             else:
                 if not 0<=row<len(self.layer_rows): continue
                 layer=self.doc.layers[self.layer_rows[row]]
@@ -3617,7 +3617,7 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
                 ttk.Button(cell,image=photo,text=f'Frame {index}',compound='top',command=lambda n=index:choose(n)).pack()
                 active=tk.BooleanVar(value=index in self.video_enabled);images.append(active)
                 ttk.Checkbutton(cell,text='Attivo',variable=active,command=lambda n=index:toggle(n)).pack()
-            label.set(f'{start+1 if indices else 0}–{start+len(indices)} di {len(available)} frame')
+            label.set(localization.tr(f'{start+1 if indices else 0}–{start+len(indices)} di {len(available)} frame'))
         def toggle(index):
             if self.busy: show();return
             self.video_checkpoint()
@@ -6150,7 +6150,7 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
                 'tab_tools':'AGGIUNGI COME SCHEDA · PANNELLI',
                 'gruppo_sinistra':'DOCK INTERO · SINISTRA','gruppo_destra':'DOCK INTERO · DESTRA',
                 'pannello_items':'INSERISCI · VIDEO / LIVELLI','pannello_tools':'INSERISCI · PANNELLI STRUMENTI',
-                None:f'FINESTRA · {name.upper()}'}
+                None:f'FINESTRA · {name}'}
         preview=self.chrome_drag_preview
         try:
             if preview is None or not preview.winfo_exists():
@@ -6187,7 +6187,7 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         self.forget_chrome_widget(frame)
         try:
             self.root.tk.call('wm','manage',frame._w)
-            self.root.tk.call('wm','title',frame._w,name)
+            localization.set_window_title(frame,name)
             geometry=normalize_window_geometry(geometry,self.root.winfo_screenwidth(),self.root.winfo_screenheight())
             self.root.tk.call('wm','geometry',frame._w,geometry)
             callback=frame.register(lambda item=name:self.dock_chrome(item,self.chrome_docks[item]))
@@ -6203,10 +6203,8 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
 
     @staticmethod
     def dock_tab_title(name):
-        """Use compact captions; closing a tab is available from its context menu."""
-        labels={'Barra comandi':'Comandi','Proprietà':'Prop.','Selezione':'Sel.',
-                'Automazioni':'Automazioni','Cartella':'Cartella','Strumenti':'Strum.'}
-        return labels.get(name,name)
+        """Keep full source labels; the notebook localizer translates each tab."""
+        return name
 
     def pack_chrome(self,name,location):
         frame=self.chrome_frames[name];self.forget_chrome_widget(frame)
@@ -6625,18 +6623,25 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         if name is None and chrome_name is None:return
         menu=tk.Menu(self.root,tearoff=False,bg='#333333',fg='#eeeeee',activebackground='#555555')
         if name is not None:
-            menu.add_command(label='Chiudi',command=lambda:self.hide_panel(name))
-            menu.add_command(label='Stacca pannello',command=lambda:self.detach_panel(name))
             target_group='tools' if self.panel_groups[name]=='items' else 'items'
             target_name='Livelli / Video' if target_group=='items' else 'Strumenti / Automazioni'
-            menu.add_command(label=f'Sposta nel gruppo {target_name}',
-                             command=lambda:self.move_panel_group(name,target_group))
+            include_before=index>0
+            include_after=index<len(owner.tabs())-1
+            labels=localization.panel_tab_context_menu_labels(
+                target_name,include_before=include_before,include_after=include_after)
+            menu.add_command(label=labels[0],command=lambda:self.hide_panel(name))
+            menu.add_command(label=labels[1],command=lambda:self.detach_panel(name))
+            menu.add_command(label=labels[2],command=lambda:self.move_panel_group(name,target_group))
             menu.add_separator()
-            if index>0:menu.add_command(label='Sposta scheda prima',command=lambda:self.reorder_panel(name,-1))
-            if index<len(owner.tabs())-1:menu.add_command(label='Sposta scheda dopo',command=lambda:self.reorder_panel(name,1))
+            next_label=3
+            if include_before:
+                menu.add_command(label=labels[next_label],command=lambda:self.reorder_panel(name,-1))
+                next_label+=1
+            if include_after:
+                menu.add_command(label=labels[next_label],command=lambda:self.reorder_panel(name,1))
         else:
-            menu.add_command(label='Chiudi',command=lambda:self.hide_chrome(chrome_name))
-            menu.add_command(label='Stacca barra',command=lambda:self.detach_chrome(chrome_name))
+            menu.add_command(label=localization.tr('Chiudi'),command=lambda:self.hide_chrome(chrome_name))
+            menu.add_command(label=localization.tr('Stacca barra'),command=lambda:self.detach_chrome(chrome_name))
         menu.tk_popup(event.x_root,event.y_root)
         menu.grab_release()
 
@@ -6686,7 +6691,7 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         owner.forget(tab);self.panel_headers[name].pack(fill='x',padx=6,pady=4,before=self.panel_scroll_canvases[name])
         try:
             self.root.tk.call('wm','manage',tab._w)
-            self.root.tk.call('wm','title',tab._w,name)
+            localization.set_window_title(tab,name)
             geometry=normalize_window_geometry(geometry or self.panel_geometry.get(name),
                 self.root.winfo_screenwidth(),self.root.winfo_screenheight())
             self.root.tk.call('wm','geometry',tab._w,geometry)
@@ -6776,6 +6781,8 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
             return
         selected=localization.set_language(code,self.root)
         self.language_var.set(selected)
+        if self.video_info is not None:
+            self.refresh_video_list(force_rebuild=True)
         self.command_palette.refresh_language()
         self.help_center.refresh_language()
         self.status.set(localization.tr('Lingua aggiornata.'))

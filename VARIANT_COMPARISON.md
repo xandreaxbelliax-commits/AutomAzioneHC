@@ -1,4 +1,4 @@
-# AutomAzioneHC 0.1.15 candidata
+# AutomAzioneHC 0.1.17 candidata
 
 [Italiano](VARIANT_COMPARISON.md) · [English](VARIANT_COMPARISON_EN.md)
 
@@ -16,9 +16,9 @@ Questa repository è dedicata alla variante AutomAzioneHC. Aggiornamenti e file 
 
 ## Verifiche note
 
-- Installer Windows candidato 0.1.15 compilato con NSIS 3.13; la suite automatica ha superato 355 test.
+- Installer Windows candidato 0.1.17 compilato con NSIS 3.13; la suite automatica ha superato 369 test.
 - La candidata non è stata installata su un profilo Windows pulito in questa verifica. Le funzioni generative e l’installazione/inferenza di ogni componente non sono state collaudate end-to-end; resta da provarla prima della pubblicazione.
-- La release pubblica più recente resta la 0.1.13.
+- La candidata 0.1.17 resta non pubblicata finché non termina la prova manuale.
 - I modelli AI non sono inclusi nel setup; il programma ne avvisa l’utente e li scarica solo su richiesta.
 
 Per le istruzioni d’uso consultare `GUIDA.md`; per le condizioni e le fonti dei componenti consultare `THIRD_PARTY_COMPONENTS.md`.

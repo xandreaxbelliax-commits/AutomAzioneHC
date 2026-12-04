@@ -2,6 +2,14 @@
 
 [Italian](CHANGELOG.md) · [English](CHANGELOG_EN.md)
 
+## 0.1.17 · 4 dicembre 2026
+
+- Completate le traduzioni residue: finestra Dona, tooltip, descrizioni dei componenti, menu contestuali e barra compatta.
+- La barra principale mantiene Storia visibile; le schede Proprietà e Selezione mostrano il nome intero in tutte le lingue.
+- I testi generati per frame e pannelli seguono la lingua selezionata; il nome AutomAzioneHC resta invariato.
+- Il disinstallatore ripristina la lingua scelta e il selettore lingua iniziale è tradotto in tutte le 11 lingue.
+- Aggiunte le guide bilingui per la manutenzione delle traduzioni e la compilazione/pubblicazione della variante Release.
+
 ## 0.1.16 · 4 dicembre 2026 · candidata
 
 - Completate le traduzioni delle voci “Copia livelli interi” nei menu e dei messaggi di errore e disinstallazione dell’installer in tutte le 11 lingue.

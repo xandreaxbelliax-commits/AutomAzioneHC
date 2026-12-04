@@ -6,13 +6,13 @@ AutomAzioneHC makes image cutouts easier and aims for highly accurate results th
 
 It also includes image editing tools such as the polygonal lasso, magic wand, brushes and eraser, plus layers, video frames and animation. Local AI can upscale images; generative and guided editing features are optional.
 
-**Version:** 0.1.16 test candidate · **System:** Windows 10/11, 64-bit · **License:** GPL-3.0-or-later.
+**Version:** 0.1.17 · **System:** Windows 10/11, 64-bit · **License:** GPL-3.0-or-later.
 
 See [CHANGELOG_EN.md](CHANGELOG_EN.md) for changes in this version. The Italian changelog is available in [CHANGELOG.md](CHANGELOG.md).
 
 ## Installation
 
-Download the latest published installer from the **Releases** page. Candidate 0.1.16 is being tested and is not published yet; its test installer is provided separately until verification is complete. Setup lets you choose the destination folder, create a Desktop shortcut and launch the app when installation finishes.
+Download the Windows x64 installer from the [**Releases** page](https://github.com/xandreaxbelliax-commits/AutomAzioneHC/releases). Setup lets you choose the destination folder, create a Desktop shortcut and launch the app when installation finishes.
 
 Setup offers all 11 languages. You can also change the app language later from the **Language** menu; your choice is saved for your Windows user account.
 
@@ -27,6 +27,8 @@ Generative AI features have not yet been thoroughly tested and may have issues. 
 ## Guides and shortcuts
 
 Open **Help → Tool Instructions** or **Help → Shortcuts**. The command palette opens with **Ctrl+Shift+P**. See the [English user guide](GUIDE_EN.md) and [Italian user guide](GUIDA.md).
+
+The translation source map and checklist for adding languages are in [LOCALIZATION.md](LOCALIZATION.md).
 
 ## Support the project
 

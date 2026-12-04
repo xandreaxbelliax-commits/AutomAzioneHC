@@ -350,10 +350,461 @@ for _locale, _entries in _GENERATED_CATALOG.items():
 _RELEASE_LABEL_TRANSLATIONS = {
     "☕ Dona": ("☕ Donate", "☕ Donar", "☕ Faire un don", "☕ Doar", "☕ Donasi",
                 "☕ 捐赠", "☕ दान करें", "☕ تبرع", "☕ দান করুন", "☕ عطیہ کریں"),
+    "Riconosci IA": ("Recognize AI", "Reconocer IA", "Reconnaître l’IA", "Reconhecer IA",
+                     "Kenali AI", "识别 AI", "AI पहचानें", "التعرّف على الذكاء الاصطناعي",
+                     "এআই শনাক্ত করুন", "AI شناختیں"),
+    "Rimuovi sfondo": ("Remove Background", "Quitar fondo", "Supprimer le fond", "Remover fundo",
+                       "Hapus latar", "移除背景", "पृष्ठभूमि हटाएँ", "إزالة الخلفية",
+                       "পটভূমি সরান", "پس منظر ہٹائیں"),
+    "Upscale IA": ("AI Upscale", "Ampliar con IA", "Agrandir avec l’IA", "Aumentar com IA",
+                   "Upscale AI", "AI 放大", "AI अपस्केल", "تكبير بالذكاء الاصطناعي",
+                   "এআই আপস্কেল", "AI اپ اسکیل"),
+    "Sostieni AutomAzioneHC": (
+        "Support AutomAzioneHC", "Apoya a AutomAzioneHC", "Soutenir AutomAzioneHC",
+        "Apoie AutomAzioneHC", "Dukung AutomAzioneHC", "支持 AutomAzioneHC",
+        "AutomAzioneHC का समर्थन करें", "ادعم AutomAzioneHC", "AutomAzioneHC-কে সমর্থন করুন",
+        "AutomAzioneHC کی حمایت کریں"),
+    "Informazioni su AutomAzioneHC": (
+        "About AutomAzioneHC", "Acerca de AutomAzioneHC", "À propos d’AutomAzioneHC",
+        "Sobre o AutomAzioneHC", "Tentang AutomAzioneHC", "关于 AutomAzioneHC 的信息",
+        "AutomAzioneHC के बारे में", "حول AutomAzioneHC", "AutomAzioneHC সম্পর্কে",
+        "AutomAzioneHC کے بارے میں"),
+    "Informazioni su AutomAzioneHC…": (
+        "About AutomAzioneHC…", "Acerca de AutomAzioneHC…", "À propos d’AutomAzioneHC…",
+        "Sobre o AutomAzioneHC…", "Tentang AutomAzioneHC…", "关于 AutomAzioneHC…",
+        "AutomAzioneHC के बारे में…", "حول AutomAzioneHC…", "AutomAzioneHC সম্পর্কে…",
+        "AutomAzioneHC کے بارے میں…"),
+    "Salva progetto AutomAzioneHC": (
+        "Save AutomAzioneHC Project", "Guardar proyecto de AutomAzioneHC", "Enregistrer le projet AutomAzioneHC",
+        "Salvar projeto do AutomAzioneHC", "Simpan Proyek AutomAzioneHC", "保存 AutomAzioneHC 项目",
+        "AutomAzioneHC प्रोजेक्ट सहेजें", "حفظ مشروع AutomAzioneHC", "AutomAzioneHC প্রকল্প সংরক্ষণ করুন",
+        "AutomAzioneHC پروجیکٹ محفوظ کریں"),
+    "☕ Dona con PayPal": (
+        "☕ Donate with PayPal", "☕ Donar con PayPal", "☕ Faire un don avec PayPal",
+        "☕ Doar com PayPal", "☕ Donasi via PayPal", "☕ 使用 PayPal 捐赠",
+        "☕ PayPal से दान करें", "☕ تبرع عبر PayPal", "☕ PayPal দিয়ে দান করুন",
+        "☕ PayPal کے ذریعے عطیہ کریں"),
+    "Dona con PayPal": (
+        "Donate with PayPal", "Donar con PayPal", "Faire un don avec PayPal", "Doar com PayPal",
+        "Donasi via PayPal", "使用 PayPal 捐赠", "PayPal से दान करें", "تبرع عبر PayPal",
+        "PayPal দিয়ে দান করুন", "PayPal کے ذریعے عطیہ کریں"),
+    "Il programma è gratis e open source. Il caffè, purtroppo, no.": (
+        "The program is free and open source. The coffee, unfortunately, is not.",
+        "El programa es gratis y de código abierto. El café, por desgracia, no.",
+        "Le programme est gratuit et open source. Le café, malheureusement, ne l’est pas.",
+        "O programa é gratuito e de código aberto. O café, infelizmente, não.",
+        "Program ini gratis dan sumber terbuka. Sayangnya, kopi tidak gratis.",
+        "本程序免费且开源。可惜咖啡不是免费的。",
+        "कार्यक्रम मुफ़्त और ओपन सोर्स है। दुर्भाग्य से, कॉफ़ी मुफ़्त नहीं है।",
+        "البرنامج مجاني ومفتوح المصدر. لكن القهوة ليست مجانية، للأسف.",
+        "প্রোগ্রামটি বিনামূল্যে ও ওপেন সোর্স। তবে কফি বিনামূল্যে নয়।",
+        "پروگرام مفت اور اوپن سورس ہے۔ بدقسمتی سے کافی مفت نہیں ہے۔"),
+    ("Se AutomAzioneHC ti evita qualche clic o il mouse in sciopero, "
+     "puoi sostenere sviluppo e manutenzione.\n\n"
+     "Anche 2 spicci fanno la differenza.\n\n"
+     "È facoltativo: puoi continuare senza donare.\n"
+     "Niente paywall, niente ricatto cyberpunk."): (
+        "If AutomAzioneHC saves you a few clicks or a mouse strike, you can support development and maintenance.\n\n"
+        "Even a couple of coins make a difference.\n\n"
+        "Donations are optional: you can continue without donating.\n"
+        "No paywall, no cyberpunk extortion.",
+        "Si AutomAzioneHC te ahorra algún clic o el mouse está en huelga, puedes apoyar el desarrollo y el mantenimiento.\n\n"
+        "Hasta un par de monedas marcan la diferencia.\n\n"
+        "Donar es opcional: puedes continuar sin hacerlo.\n"
+        "Sin muro de pago ni chantaje cyberpunk.",
+        "Si AutomAzioneHC vous évite quelques clics ou si votre souris fait grève, vous pouvez soutenir son développement et sa maintenance.\n\n"
+        "Même quelques pièces font la différence.\n\n"
+        "Le don est facultatif : vous pouvez continuer sans donner.\n"
+        "Pas de péage, pas de chantage cyberpunk.",
+        "Se o AutomAzioneHC poupa alguns cliques ou se o mouse entrou em greve, você pode apoiar o desenvolvimento e a manutenção.\n\n"
+        "Até algumas moedinhas fazem diferença.\n\n"
+        "Doar é opcional: você pode continuar sem doar.\n"
+        "Sem paywall, sem chantagem cyberpunk.",
+        "Jika AutomAzioneHC menghemat beberapa klik atau mouse sedang mogok, Anda dapat mendukung pengembangan dan pemeliharaan.\n\n"
+        "Sedikit uang pun berarti.\n\n"
+        "Donasi bersifat opsional: Anda dapat melanjutkan tanpa berdonasi.\n"
+        "Tanpa paywall, tanpa pemerasan cyberpunk.",
+        "如果 AutomAzioneHC 帮你少点几下鼠标，或鼠标罢工了，你可以支持项目开发与维护。\n\n"
+        "哪怕几枚硬币也有帮助。\n\n"
+        "捐赠完全自愿：不捐也可以继续。\n"
+        "没有付费墙，也没有赛博朋克式勒索。",
+        "अगर AutomAzioneHC आपके कुछ क्लिक बचाता है या माउस हड़ताल पर है, तो आप विकास और रखरखाव में सहयोग कर सकते हैं।\n\n"
+        "कुछ सिक्के भी फर्क डालते हैं।\n\n"
+        "दान वैकल्पिक है: आप बिना दान दिए जारी रख सकते हैं।\n"
+        "कोई पेवॉल नहीं, कोई साइबरपंक वसूली नहीं।",
+        "إذا وفّر عليك AutomAzioneHC بعض النقرات أو كان الفأر مضربًا، يمكنك دعم التطوير والصيانة.\n\n"
+        "حتى القليل من المال يصنع فرقًا.\n\n"
+        "التبرع اختياري: يمكنك المتابعة من دونه.\n"
+        "لا جدار دفع ولا ابتزاز سايبربانك.",
+        "AutomAzioneHC যদি আপনার কয়েকটি ক্লিক বাঁচায় বা মাউস ধর্মঘটে থাকে, তবে উন্নয়ন ও রক্ষণাবেক্ষণে সহায়তা করতে পারেন।\n\n"
+        "সামান্য কয়েনও কাজে আসে।\n\n"
+        "দান ঐচ্ছিক: দান না করেও চালিয়ে যেতে পারেন।\n"
+        "কোনো পেওয়াল নেই, সাইবারপাঙ্ক কায়দায় চাঁদাবাজিও নেই।",
+        "اگر AutomAzioneHC آپ کے چند کلک بچاتا ہے یا ماؤس ہڑتال پر ہے تو آپ ترقی اور دیکھ بھال میں مدد کر سکتے ہیں۔\n\n"
+        "چند سکے بھی فرق ڈالتے ہیں۔\n\n"
+        "عطیہ اختیاری ہے: آپ عطیہ کیے بغیر جاری رکھ سکتے ہیں۔\n"
+        "نہ پے وال، نہ سائبرپنک انداز کی بھتہ خوری۔"),
+    "Grazie per la collaborazione e goditi il programma.": (
+        "Thank you for your support, and enjoy the program.",
+        "Gracias por colaborar y disfruta del programa.",
+        "Merci pour votre soutien et profitez du programme.",
+        "Obrigado por colaborar e aproveite o programa.",
+        "Terima kasih atas dukungannya, dan selamat menikmati program ini.",
+        "感谢你的支持，祝你使用愉快。", "सहयोग के लिए धन्यवाद, और कार्यक्रम का आनंद लें।",
+        "شكرًا لدعمك، واستمتع باستخدام البرنامج.", "সহযোগিতার জন্য ধন্যবাদ, প্রোগ্রামটি উপভোগ করুন।",
+        "آپ کے تعاون کا شکریہ، پروگرام سے لطف اندوز ہوں۔"),
     "Copia livelli interi": ("Copy Full Layers", "Copiar capas completas", "Copier les calques entiers",
                               "Copiar camadas inteiras", "Salin Semua Layer", "复制完整图层",
                               "पूरी परतें कॉपी करें", "نسخ الطبقات بالكامل", "সম্পূর্ণ স্তর কপি করুন",
                               "مکمل تہیں کاپی کریں"),
+    "Barra comandi": ("Command bar", "Barra de comandos", "Barre de commandes", "Barra de comandos",
+                       "Bilah perintah", "命令栏", "कमांड बार", "شريط الأوامر", "কমান্ড বার", "کمانڈ بار"),
+    "⟲ Storia": ("⟲ History", "⟲ Historial", "⟲ Historique", "⟲ Histórico", "⟲ Riwayat",
+                   "⟲ 历史记录", "⟲ इतिहास", "⟲ السجل", "⟲ ইতিহাস", "⟲ تاریخ"),
+    "SCONTORNO": ("CUTOUT", "RECORTE", "DÉTOURAGE", "RECORTE", "PENGHAPUSAN LATAR",
+                  "抠图", "पृष्ठभूमि हटाना", "إزالة الخلفية", "পটভূমি অপসারণ", "پس منظر ہٹانا"),
+    "INGRANDIMENTO": ("UPSCALING", "AMPLIACIÓN", "AGRANDISSEMENT", "AMPLIAÇÃO", "PENINGKATAN RESOLUSI",
+                      "图像放大", "अपस्केलिंग", "تكبير الدقة", "রেজোলিউশন বৃদ্ধি", "ریزولوشن بڑھانا"),
+    "GENERAZIONE": ("GENERATION", "GENERACIÓN", "GÉNÉRATION", "GERAÇÃO", "GENERASI",
+                     "生成", "जनरेशन", "التوليد", "প্রজন্ম", "تولید"),
+    "MODIFICA STRUTTURALE": ("STRUCTURAL EDITING", "EDICIÓN ESTRUCTURAL", "MODIFICATION STRUCTURELLE",
+                             "EDIÇÃO ESTRUTURAL", "PENYUNTINGAN STRUKTURAL", "结构化编辑",
+                             "संरचनात्मक संपादन", "تحرير بنيوي", "কাঠামোগত সম্পাদনা", "ساختی ترمیم"),
+    "VIDEO": ("VIDEO", "VÍDEO", "VIDÉO", "VÍDEO", "VIDEO", "视频", "वीडियो", "فيديو", "ভিডিও", "ویڈیو"),
+    "Sposta nel gruppo Livelli / Video": (
+        "Move to Layers / Video group", "Mover al grupo Capas / Vídeo", "Déplacer dans le groupe Calques / Vidéo",
+        "Mover para o grupo Camadas / Vídeo", "Pindahkan ke grup Layer / Video", "移至图层 / 视频组",
+        "परतें / वीडियो समूह में ले जाएँ", "نقل إلى مجموعة الطبقات / الفيديو", "স্তর / ভিডিও গোষ্ঠীতে সরান",
+        "تہوں / ویڈیو گروپ میں منتقل کریں"),
+    "Sposta nel gruppo Strumenti / Automazioni": (
+        "Move to Tools / Automation group", "Mover al grupo Herramientas / Automatización",
+        "Déplacer dans le groupe Outils / Automatisation", "Mover para o grupo Ferramentas / Automação",
+        "Pindahkan ke grup Alat / Otomatisasi", "移至工具 / 自动化组", "टूल / ऑटोमेशन समूह में ले जाएँ",
+        "نقل إلى مجموعة الأدوات / الأتمتة", "সরঞ্জাম / স্বয়ংক্রিয়করণ গোষ্ঠীতে সরান",
+        "اوزار / خودکاری گروپ میں منتقل کریں"),
+    "Stacca pannello": ("Detach panel", "Separar panel", "Détacher le panneau", "Desencaixar painel",
+                        "Lepaskan panel", "分离面板", "पैनल अलग करें", "فصل اللوحة",
+                        "প্যানেল আলাদা করুন", "پینل الگ کریں"),
+    "Stacca barra": ("Detach bar", "Separar barra", "Détacher la barre", "Desencaixar barra",
+                      "Lepaskan bilah", "分离工具栏", "बार अलग करें", "فصل الشريط",
+                      "বার আলাদা করুন", "بار الگ کریں"),
+    "Sposta scheda prima": ("Move tab before", "Mover pestaña antes", "Déplacer l’onglet avant",
+                            "Mover guia antes", "Pindahkan tab sebelum", "将标签页前移",
+                            "टैब को पहले ले जाएँ", "انقل علامة التبويب إلى ما قبل",
+                            "ট্যাবটি আগে সরান", "ٹیب کو پہلے منتقل کریں"),
+    "Sposta scheda dopo": ("Move tab after", "Mover pestaña después", "Déplacer l’onglet après",
+                           "Mover guia depois", "Pindahkan tab sesudah", "将标签页后移",
+                           "टैब को बाद में ले जाएँ", "انقل علامة التبويب إلى ما بعد",
+                           "ট্যাবটি পরে সরান", "ٹیب کو بعد میں منتقل کریں"),
+    "La cronologia è della sessione: chiudendo il documento si azzera.": (
+        "History is session-based and resets when you close the document.",
+        "El historial pertenece a la sesión y se reinicia al cerrar el documento.",
+        "L’historique est propre à la session et est réinitialisé à la fermeture du document.",
+        "O histórico pertence à sessão e é reiniciado ao fechar o documento.",
+        "Riwayat berlaku untuk sesi ini dan diatur ulang saat dokumen ditutup.",
+        "历史记录仅在当前会话中保留；关闭文档后会重置。",
+        "इतिहास इसी सत्र का है और दस्तावेज़ बंद करने पर रीसेट हो जाता है।",
+        "السجل خاص بالجلسة ويُعاد ضبطه عند إغلاق المستند.",
+        "ইতিহাসটি এই সেশনের জন্য; নথি বন্ধ করলে এটি রিসেট হয়।",
+        "تاریخچہ اسی سیشن کا ہے اور دستاویز بند کرنے پر ری سیٹ ہو جاتا ہے۔"),
+    "Colore di primo piano · seleziona tonalità e saturazione": (
+        "Foreground color · choose hue and saturation", "Color frontal · elige tono y saturación",
+        "Couleur de premier plan · choisir la teinte et la saturation", "Cor do primeiro plano · escolha matiz e saturação",
+        "Warna latar depan · pilih rona dan saturasi", "前景色 · 选择色相和饱和度", "अग्रभूमि रंग · रंगत और संतृप्ति चुनें",
+        "لون المقدمة · اختر درجة اللون والتشبع", "অগ্রভাগের রং · হিউ ও স্যাচুরেশন বেছে নিন", "پیش منظر کا رنگ · ہیو اور سیچوریشن منتخب کریں"),
+    "Colore di sfondo · seleziona tonalità e saturazione": (
+        "Background color · choose hue and saturation", "Color de fondo · elige tono y saturación",
+        "Couleur d’arrière-plan · choisir la teinte et la saturation", "Cor do fundo · escolha matiz e saturação",
+        "Warna latar belakang · pilih rona dan saturasi", "背景色 · 选择色相和饱和度", "पृष्ठभूमि रंग · रंगत और संतृप्ति चुनें",
+        "لون الخلفية · اختر درجة اللون والتشبع", "পটভূমির রং · হিউ ও স্যাচুরেশন বেছে নিন", "پس منظر کا رنگ · ہیو اور سیچوریشن منتخب کریں"),
+    "Puoi anche campionare il colore primo piano direttamente sulla tela.": (
+        "You can also sample the foreground color directly from the canvas.",
+        "También puedes tomar una muestra del color frontal directamente del lienzo.",
+        "Vous pouvez aussi prélever la couleur de premier plan directement sur la toile.",
+        "Você também pode selecionar a cor do primeiro plano diretamente na tela.",
+        "Anda juga dapat mengambil sampel warna latar depan langsung dari kanvas.",
+        "您也可以直接从画布取样前景色。", "आप कैनवास से सीधे अग्रभूमि रंग का नमूना भी ले सकते हैं।",
+        "يمكنك أيضًا أخذ عينة من لون المقدمة مباشرة من اللوحة.", "ক্যানভাস থেকেই অগ্রভাগের রঙের নমুনা নিতে পারেন।",
+        "آپ کینوس سے براہِ راست پیش منظر کے رنگ کا نمونہ بھی لے سکتے ہیں۔"),
+    "Puoi anche campionare il colore sfondo direttamente sulla tela.": (
+        "You can also sample the background color directly from the canvas.",
+        "También puedes tomar una muestra del color de fondo directamente del lienzo.",
+        "Vous pouvez aussi prélever la couleur d’arrière-plan directement sur la toile.",
+        "Você também pode selecionar a cor do fundo diretamente na tela.",
+        "Anda juga dapat mengambil sampel warna latar belakang langsung dari kanvas.",
+        "您也可以直接从画布取样背景色。", "आप कैनवास से सीधे पृष्ठभूमि रंग का नमूना भी ले सकते हैं।",
+        "يمكنك أيضًا أخذ عينة من لون الخلفية مباشرة من اللوحة.", "ক্যানভাস থেকেই পটভূমির রঙের নমুনা নিতে পারেন।",
+        "آپ کینوس سے براہِ راست پس منظر کے رنگ کا نمونہ بھی لے سکتے ہیں۔"),
+    "Trascina la maniglia su uno dei quattro bordi per spostare la barra. Clic destro per scegliere finestra, dock o scheda; l’anteprima mostra il rilascio.": (
+        "Drag the handle to any of the four edges to move the bar. Right-click to choose a window, dock, or tab; the preview shows where it will drop.",
+        "Arrastra el asa a cualquiera de los cuatro bordes para mover la barra. Haz clic derecho para elegir ventana, panel acoplado o pestaña; la vista previa muestra dónde se soltará.",
+        "Faites glisser la poignée vers l’un des quatre bords pour déplacer la barre. Cliquez avec le bouton droit pour choisir une fenêtre, un dock ou un onglet ; l’aperçu indique où elle sera déposée.",
+        "Arraste a alça para uma das quatro bordas para mover a barra. Clique com o botão direito para escolher janela, dock ou aba; a prévia mostra onde ela será solta.",
+        "Seret gagang ke salah satu dari empat sisi untuk memindahkan bilah. Klik kanan untuk memilih jendela, dock, atau tab; pratinjau menunjukkan lokasi pelepasannya.",
+        "拖动手柄到四边之一以移动工具栏。右键可选择窗口、停靠区或标签页；预览会显示松开后的停靠位置。", "बार को खिसकाने के लिए हैंडल को चारों किनारों में से किसी पर खींचें। विंडो, डॉक या टैब चुनने के लिए दायाँ क्लिक करें; पूर्वावलोकन छोड़ने की जगह दिखाता है।",
+        "اس شريط الأدوات بسحب المقبض إلى أحد الجوانب الأربعة. انقر بزر الفأرة الأيمن لاختيار نافذة أو لوحة مثبتة أو علامة تبويب؛ وتعرض المعاينة موضع الإفلات.",
+        "বার সরাতে হ্যান্ডেলটি চার পাশের যেকোনো এক পাশে টানুন। উইন্ডো, ডক বা ট্যাব বেছে নিতে ডান-ক্লিক করুন; প্রিভিউ ছাড়ার অবস্থান দেখায়।",
+        "بار کو منتقل کرنے کے لیے ہینڈل کو چار کناروں میں سے کسی ایک تک کھینچیں۔ ونڈو، ڈاک یا ٹیب منتخب کرنے کے لیے دایاں کلک کریں؛ پیش منظر چھوڑنے کی جگہ دکھاتا ہے۔"),
+    "Trascina la maniglia su un bordo per mettere Strumenti in alto, in basso o ai lati; vicino a Video/Livelli puoi agganciarla sopra, sotto o ai lati. Clic destro per scegliere la posizione.": (
+        "Drag the handle to an edge to place Tools at the top, bottom, or sides; near Video/Layers you can dock it above, below, or beside them. Right-click to choose a position.",
+        "Arrastra el asa a un borde para colocar Herramientas arriba, abajo o a los lados; junto a Vídeo/Capas puedes acoplarla encima, debajo o al lado. Haz clic derecho para elegir la posición.",
+        "Faites glisser la poignée vers un bord pour placer Outils en haut, en bas ou sur les côtés ; près de Vidéo/Calques, vous pouvez l’ancrer au-dessus, en dessous ou à côté. Cliquez avec le bouton droit pour choisir la position.",
+        "Arraste a alça até uma borda para colocar Ferramentas em cima, embaixo ou nas laterais; perto de Vídeo/Camadas, você pode encaixá-la acima, abaixo ou ao lado. Clique com o botão direito para escolher a posição.",
+        "Seret gagang ke sisi untuk menempatkan Alat di atas, bawah, atau samping; dekat Video/Layer, bilah dapat didock di atas, bawah, atau di sisi. Klik kanan untuk memilih posisi.",
+        "拖动手柄到边缘，将工具栏放在顶部、底部或两侧；靠近“视频/图层”时，还可停靠在其上方、下方或旁边。右键选择位置。", "टूल को ऊपर, नीचे या किनारे रखने के लिए हैंडल को किनारे तक खींचें; वीडियो/परतों के पास इसे ऊपर, नीचे या बगल में डॉक कर सकते हैं। स्थान चुनने के लिए दायाँ क्लिक करें।",
+        "اسحب المقبض إلى الحافة لوضع الأدوات أعلى أو أسفل أو على الجوانب؛ وبجوار الفيديو/الطبقات يمكن تثبيتها فوقها أو تحتها أو بجانبها. انقر بزر الفأرة الأيمن لاختيار الموضع.",
+        "সরঞ্জাম উপরে, নিচে বা পাশে রাখতে হ্যান্ডেলটি প্রান্তে টানুন; ভিডিও/স্তরের কাছে এর উপরে, নিচে বা পাশে ডক করা যায়। অবস্থান বেছে নিতে ডান-ক্লিক করুন।",
+        "ٹولز کو اوپر، نیچے یا کناروں پر رکھنے کے لیے ہینڈل کو کنارے تک کھینچیں؛ ویڈیو/تہوں کے قریب اسے اوپر، نیچے یا ساتھ ڈاک کر سکتے ہیں۔ جگہ منتخب کرنے کے لیے دایاں کلک کریں۔"),
+    "Anteprima IA non applicata. Clicca per aprire i comandi Annulla, Cancella sfondo o Mantieni selezione.": (
+        "AI preview not applied. Click to open Undo, Remove Background, or Keep Selection.",
+        "La vista previa de IA no está aplicada. Haz clic para abrir Deshacer, Quitar fondo o Mantener selección.",
+        "L’aperçu IA n’est pas appliqué. Cliquez pour afficher Annuler, Supprimer l’arrière-plan ou Conserver la sélection.",
+        "A prévia de IA não foi aplicada. Clique para abrir Desfazer, Remover fundo ou Manter seleção.",
+        "Pratinjau AI belum diterapkan. Klik untuk membuka Urungkan, Hapus Latar, atau Pertahankan Pilihan.",
+        "AI 预览尚未应用。点击可打开“撤销”“移除背景”或“保留选区”。", "AI पूर्वावलोकन लागू नहीं हुआ है। पूर्ववत करें, पृष्ठभूमि हटाएँ या चयन रखें विकल्प खोलने के लिए क्लिक करें।",
+        "لم يُطبّق معاينة الذكاء الاصطناعي. انقر لفتح التراجع أو إزالة الخلفية أو الاحتفاظ بالتحديد.",
+        "এআই প্রিভিউ প্রয়োগ করা হয়নি। পূর্বাবস্থায় ফেরান, পটভূমি সরান বা নির্বাচন রাখুন খুলতে ক্লিক করুন।",
+        "AI پیش منظر لاگو نہیں ہوا۔ واپس کریں، پس منظر ہٹائیں یا انتخاب برقرار رکھیں کھولنے کے لیے کلک کریں۔"),
+    "Trascina le icone per riordinarle": ("Drag icons to reorder them", "Arrastra los iconos para reordenarlos",
+        "Faites glisser les icônes pour les réorganiser", "Arraste os ícones para reordená-los", "Seret ikon untuk mengurutkannya",
+        "拖动图标以重新排序", "आइकन क्रम बदलने के लिए खींचें", "اسحب الأيقونات لإعادة ترتيبها",
+        "আইকন টেনে ক্রম বদলান", "آئیکنز کو ترتیب دینے کے لیے کھینچیں"),
+    "Alt sulla tela: contagocce": ("Alt on canvas: eyedropper", "Alt en el lienzo: cuentagotas",
+        "Alt sur la toile : pipette", "Alt na tela: conta-gotas", "Alt di kanvas: pipet",
+        "画布上按 Alt：吸管", "कैनवास पर Alt: आईड्रॉपर", "Alt على اللوحة: القطّارة",
+        "ক্যানভাসে Alt: আইড্রপার", "کینوس پر Alt: آئی ڈراپر"),
+    "Tasto centrale:\nsposta la vista\n\nRotella: zoom\nCtrl+rotella: ↔\nShift+rotella: ↕": (
+        "Middle button:\npan the view\n\nWheel: zoom\nCtrl+wheel: ↔\nShift+wheel: ↕",
+        "Botón central:\nmover la vista\n\nRueda: zoom\nCtrl+rueda: ↔\nShift+rueda: ↕",
+        "Bouton central :\ndéplacer la vue\n\nMolette : zoom\nCtrl+molette : ↔\nMaj+molette : ↕",
+        "Botão do meio:\nmover a visualização\n\nRoda: zoom\nCtrl+roda: ↔\nShift+roda: ↕",
+        "Tombol tengah:\ngeser tampilan\n\nRoda: zoom\nCtrl+roda: ↔\nShift+roda: ↕",
+        "鼠标中键：\n平移视图\n\n滚轮：缩放\nCtrl+滚轮：↔\nShift+滚轮：↕", "मध्य बटन:\nदृश्य खिसकाएँ\n\nपहिया: ज़ूम\nCtrl+पहिया: ↔\nShift+पहिया: ↕",
+        "الزر الأوسط:\nتحريك العرض\n\nالعجلة: تكبير/تصغير\nCtrl+العجلة: ↔\nShift+العجلة: ↕",
+        "মাঝের বোতাম:\nদৃশ্য সরান\n\nচাকা: জুম\nCtrl+চাকা: ↔\nShift+চাকা: ↕",
+        "درمیانی بٹن:\nمنظر حرکت دیں\n\nپہیہ: زوم\nCtrl+پہیہ: ↔\nShift+پہیہ: ↕"),
+    "Trascina la scheda per riordinarla o spostarla nell’altro gruppo; doppio clic per staccarla. Menu destro: chiudi o sposta. Visualizza la riapre.": (
+        "Drag the tab to reorder it or move it to the other group; double-click to detach it. Right-click for close or move. Use View to reopen it.",
+        "Arrastra la pestaña para ordenarla o moverla al otro grupo; haz doble clic para separarla. Clic derecho: cerrar o mover. Ábrela de nuevo desde Ver.",
+        "Faites glisser l’onglet pour le réordonner ou le déplacer dans l’autre groupe ; double-cliquez pour le détacher. Clic droit : fermer ou déplacer. Rouvrez-le dans Affichage.",
+        "Arraste a aba para reordená-la ou movê-la para o outro grupo; clique duas vezes para destacá-la. Clique com o botão direito para fechar ou mover. Reabra em Exibir.",
+        "Seret tab untuk mengurutkan atau memindahkannya ke grup lain; klik dua kali untuk melepasnya. Klik kanan untuk menutup atau memindahkan. Buka kembali dari Tampilan.",
+        "拖动标签页可重新排序或移到另一组；双击可分离。右键可关闭或移动。可从“视图”重新打开。", "टैब को क्रम बदलने या दूसरे समूह में ले जाने के लिए खींचें; अलग करने के लिए डबल-क्लिक करें। बंद करने या स्थानांतरित करने के लिए दायाँ क्लिक करें। दृश्य मेनू से फिर खोलें।",
+        "اسحب علامة التبويب لإعادة ترتيبها أو نقلها إلى المجموعة الأخرى؛ انقر مرتين لفصلها. انقر بزر الفأرة الأيمن للإغلاق أو النقل. أعد فتحها من قائمة العرض.",
+        "ট্যাব সাজাতে বা অন্য গোষ্ঠীতে নিতে টানুন; আলাদা করতে ডাবল-ক্লিক করুন। বন্ধ বা সরাতে ডান-ক্লিক করুন। দেখুন মেনু থেকে আবার খুলুন।",
+        "ٹیب کو ترتیب دینے یا دوسرے گروپ میں لے جانے کے لیے کھینچیں؛ الگ کرنے کے لیے ڈبل کلک کریں۔ بند یا منتقل کرنے کے لیے دایاں کلک کریں۔ دیکھیں مینو سے دوبارہ کھولیں۔"),
+    "Aggancia durante lo spostamento a bordi e centro della tela, guide trascinate dai righelli e tacche principali.": (
+        "Snap while moving to canvas edges and center, guides dragged from rulers, and major ticks.",
+        "Ajusta al mover a los bordes y al centro del lienzo, a las guías arrastradas desde las reglas y a las marcas principales.",
+        "Aligne pendant le déplacement sur les bords et le centre de la toile, les repères tirés des règles et les graduations principales.",
+        "Encaixe durante o movimento nas bordas e no centro da tela, nas guias arrastadas das réguas e nas marcas principais.",
+        "Jepret saat digeser ke tepi dan tengah kanvas, panduan yang diseret dari penggaris, serta tanda skala utama.",
+        "移动时吸附到画布边缘和中心、从标尺拖出的参考线以及主刻度。", "खींचते समय कैनवास के किनारों व केंद्र, रूलर से खींची गई गाइड और मुख्य टिक पर स्नैप करें।",
+        "التقط أثناء التحريك إلى حواف اللوحة ومركزها، والأدلة المسحوبة من المساطر، والعلامات الرئيسية.",
+        "সরানোর সময় ক্যানভাসের প্রান্ত ও কেন্দ্র, রুলার থেকে টানা গাইড এবং প্রধান দাগে স্ন্যাপ করুন।",
+        "حرکت کے دوران کینوس کے کناروں اور مرکز، رولر سے کھینچی گئی گائیڈز اور بڑے نشانات پر اسنیپ کریں۔"),
+    "Sposta livello o frame selezionati sulla tela.": (
+        "Move selected layers or frames on the canvas.", "Mueve las capas o fotogramas seleccionados por el lienzo.",
+        "Déplace les calques ou images sélectionnés sur la toile.", "Mova as camadas ou quadros selecionados na tela.",
+        "Pindahkan layer atau frame yang dipilih di kanvas.", "在画布上移动所选图层或帧。", "चुनी हुई परतों या फ़्रेम को कैनवास पर खिसकाएँ।",
+        "حرّك الطبقات أو الإطارات المحددة على اللوحة.", "ক্যানভাসে নির্বাচিত স্তর বা ফ্রেম সরান।", "منتخب تہوں یا فریموں کو کینوس پر منتقل کریں۔"),
+    "Taglia e sposta i pixel coperti dalla selezione; la selezione segue lo spostamento.": (
+        "Cut and move the pixels inside the selection; the selection moves with them.",
+        "Corta y mueve los píxeles de la selección; la selección sigue el desplazamiento.",
+        "Coupe et déplace les pixels de la sélection ; celle-ci suit le déplacement.",
+        "Recorta e move os pixels da seleção; a seleção acompanha o movimento.",
+        "Potong dan pindahkan piksel dalam pilihan; pilihan mengikuti perpindahan.",
+        "剪切并移动选区内的像素；选区会随之移动。", "चयन के अंदर के पिक्सेल काटकर खिसकाएँ; चयन भी साथ चलेगा।",
+        "اقطع وحدات البكسل داخل التحديد وحرّكها؛ ويتحرك التحديد معها.", "নির্বাচিত পিক্সেল কেটে সরান; নির্বাচনও সঙ্গে সরবে।",
+        "انتخاب کے اندر کے پکسل کاٹ کر منتقل کریں؛ انتخاب بھی ساتھ منتقل ہوگا۔"),
+    "Campiona un pixel: la selezione indica la percentuale di quel colore presente nei pixel.": (
+        "Sample a pixel: the selection shows the percentage of that color in each pixel.",
+        "Muestrea un píxel: la selección indica qué porcentaje de ese color hay en cada píxel.",
+        "Échantillonnez un pixel : la sélection indique la proportion de cette couleur dans chaque pixel.",
+        "Amostre um pixel: a seleção indica a porcentagem daquela cor presente em cada pixel.",
+        "Ambil sampel piksel: pilihan menunjukkan persentase warna tersebut pada tiap piksel.",
+        "取样一个像素：选区表示每个像素中该颜色所占的百分比。", "एक पिक्सेल का नमूना लें: चयन हर पिक्सेल में उस रंग का प्रतिशत दिखाता है।",
+        "خذ عينة بكسل: يبيّن التحديد نسبة هذا اللون الموجودة في كل بكسل.",
+        "একটি পিক্সেল নমুনা নিন: নির্বাচন প্রতিটি পিক্সেলে ওই রঙের শতাংশ দেখায়।",
+        "ایک پکسل کا نمونہ لیں: انتخاب ہر پکسل میں اس رنگ کا فیصد دکھاتا ہے۔"),
+    "Naviga: trascina per spostare la vista; con selezione automatica clicca e trascina un livello/frame.": (
+        "Navigate: drag to pan; with automatic selection, click and drag a layer or frame.",
+        "Navegar: arrastra para mover la vista; con selección automática, haz clic y arrastra una capa o fotograma.",
+        "Naviguer : faites glisser pour déplacer la vue ; avec la sélection automatique, cliquez et faites glisser un calque ou une image.",
+        "Navegar: arraste para mover a visualização; com seleção automática, clique e arraste uma camada ou quadro.",
+        "Navigasi: seret untuk menggeser tampilan; dengan pilihan otomatis, klik dan seret layer atau frame.",
+        "导航：拖动以平移视图；启用自动选择时，单击并拖动图层或帧。", "नेविगेट करें: दृश्य खिसकाने के लिए खींचें; स्वतः चयन में परत/फ़्रेम पर क्लिक करके खींचें।",
+        "تنقّل: اسحب لتحريك العرض؛ ومع التحديد التلقائي، انقر واسحب طبقة أو إطارًا.",
+        "নেভিগেট: দৃশ্য সরাতে টানুন; স্বয়ংক্রিয় নির্বাচনে স্তর/ফ্রেমে ক্লিক করে টানুন।",
+        "نیویگیٹ: منظر کو پین کرنے کے لیے کھینچیں؛ خودکار انتخاب میں تہہ یا فریم پر کلک کرکے کھینچیں۔"),
+    "Colore di primo piano campionato: {0}": (
+        "Foreground color sampled: {0}", "Color frontal muestreado: {0}", "Couleur de premier plan échantillonnée : {0}",
+        "Cor do primeiro plano amostrada: {0}", "Warna latar depan diambil: {0}", "已取样前景色：{0}",
+        "अग्रभूमि रंग का नमूना लिया गया: {0}", "تم أخذ عينة من لون المقدمة: {0}",
+        "অগ্রভাগের রঙের নমুনা নেওয়া হয়েছে: {0}", "پیش منظر کے رنگ کا نمونہ لیا گیا: {0}"),
+    "Colore di sfondo campionato: {0}": (
+        "Background color sampled: {0}", "Color de fondo muestreado: {0}", "Couleur d’arrière-plan échantillonnée : {0}",
+        "Cor do fundo amostrada: {0}", "Warna latar belakang diambil: {0}", "已取样背景色：{0}",
+        "पृष्ठभूमि रंग का नमूना लिया गया: {0}", "تم أخذ عينة من لون الخلفية: {0}",
+        "পটভূমির রঙের নমুনা নেওয়া হয়েছে: {0}", "پس منظر کے رنگ کا نمونہ لیا گیا: {0}"),
+    "Modello di riconoscimento del soggetto usato dal comando Riconosci soggetto.": (
+        "Subject recognition model used by the Recognize Subject command.",
+        "Modelo de reconocimiento de sujetos utilizado por el comando Reconocer sujeto.",
+        "Modèle de reconnaissance du sujet utilisé par la commande Reconnaître le sujet.",
+        "Modelo de reconhecimento de sujeitos usado pelo comando Reconhecer assunto.",
+        "Model pengenalan subjek yang digunakan oleh perintah Kenali Subjek.",
+        "“识别主体”命令使用的主体识别模型。", "विषय पहचानें कमांड में इस्तेमाल किया जाने वाला विषय पहचान मॉडल।",
+        "نموذج التعرّف على العنصر الذي يستخدمه أمر التعرّف على العنصر.",
+        "বিষয় শনাক্ত করুন কমান্ডে ব্যবহৃত বিষয় শনাক্তকরণ মডেল।",
+        "موضوع پہچانیں کمانڈ میں استعمال ہونے والا موضوع شناختی ماڈل۔"),
+    "Alternativa adattiva per il riconoscimento del soggetto, con inferenza ONNX.": (
+        "Adaptive alternative for subject recognition, using ONNX inference.",
+        "Alternativa adaptable para reconocer sujetos mediante inferencia ONNX.",
+        "Alternative adaptative pour la reconnaissance du sujet avec inférence ONNX.",
+        "Alternativa adaptativa para reconhecimento de sujeitos com inferência ONNX.",
+        "Alternatif adaptif untuk pengenalan subjek dengan inferensi ONNX.",
+        "采用 ONNX 推理的自适应主体识别替代模型。", "ONNX अनुमान वाला विषय पहचान का अनुकूल विकल्प।",
+        "بديل متكيف للتعرّف على العناصر باستخدام استدلال ONNX.",
+        "ONNX ইনফারেন্সসহ বিষয় শনাক্তকরণের অভিযোজিত বিকল্প।", "ONNX استدلال کے ساتھ موضوع شناخت کا موافق متبادل۔"),
+    "Ingrandimento leggero 2× per anime, disegni e illustrazioni.": (
+        "Lightweight 2× upscaling for anime, drawings, and illustrations.",
+        "Ampliación ligera 2× para anime, dibujos e ilustraciones.",
+        "Agrandissement léger 2× pour les animes, dessins et illustrations.",
+        "Ampliação leve 2× para anime, desenhos e ilustrações.",
+        "Peningkatan ringan 2× untuk anime, gambar, dan ilustrasi.",
+        "适用于动漫、绘画和插画的轻量级 2× 放大。", "एनीमे, चित्रों और इलस्ट्रेशन के लिए हल्का 2× अपस्केलिंग।",
+        "تكبير خفيف 2× للأنمي والرسوم التوضيحية.", "অ্যানিমে, আঁকা ছবি ও ইলাস্ট্রেশনের জন্য হালকা ২× আপস্কেলিং।",
+        "اینیمے، ڈرائنگ اور خاکوں کے لیے ہلکی 2× ریزولوشن افزائی۔"),
+    "Restauro leggero 4× per illustrazioni con degradazioni realistiche; circa 30 MB.": (
+        "Lightweight 4× restoration for illustrations with realistic degradation; about 30 MB.",
+        "Restauración ligera 4× para ilustraciones con degradación realista; unos 30 MB.",
+        "Restauration légère 4× pour les illustrations dégradées de façon réaliste ; environ 30 Mo.",
+        "Restauração leve 4× para ilustrações com degradação realista; cerca de 30 MB.",
+        "Pemulihan ringan 4× untuk ilustrasi dengan penurunan kualitas realistis; sekitar 30 MB.",
+        "适用于有真实感画质损失插画的轻量级 4× 修复；约 30 MB。", "यथार्थवादी गुणवत्ता-क्षरण वाले चित्रों के लिए हल्का 4× पुनर्स्थापन; लगभग 30 MB।",
+        "استعادة خفيفة 4× للرسوم ذات التدهور الواقعي؛ نحو 30 ميغابايت.",
+        "বাস্তবসম্মত মানহানি থাকা ইলাস্ট্রেশনের জন্য হালকা ৪× পুনরুদ্ধার; প্রায় ৩০ MB।",
+        "حقیقت سے قریب خرابی والی تصاویر کی ہلکی 4× بحالی؛ تقریباً 30 MB۔"),
+    "Ingrandimento pesante 4× per immagini generate con IA e texture ricostruite.": (
+        "Heavy 4× upscaling for AI-generated images and reconstructed textures.",
+        "Ampliación pesada 4× para imágenes generadas con IA y texturas reconstruidas.",
+        "Agrandissement lourd 4× pour les images générées par IA et les textures reconstruites.",
+        "Ampliação pesada 4× para imagens geradas por IA e texturas reconstruídas.",
+        "Peningkatan berat 4× untuk gambar buatan AI dan tekstur yang direkonstruksi.",
+        "适用于 AI 生成图像和重建纹理的高负载 4× 放大。", "AI से बनी छवियों और पुनर्निर्मित टेक्सचर के लिए भारी 4× अपस्केलिंग।",
+        "تكبير ثقيل 4× للصور المنشأة بالذكاء الاصطناعي والأنسجة المعاد بناؤها.",
+        "এআই-তৈরি ছবি ও পুনর্গঠিত টেক্সচারের জন্য ভারী ৪× আপস্কেলিং।",
+        "AI سے بنی تصاویر اور دوبارہ تخلیق شدہ ساختوں کے لیے بھاری 4× ریزولوشن افزائی۔"),
+    "Ingrandimento pesante 4× per foto web, strutture e texture; può ricostruire dettagli.": (
+        "Heavy 4× upscaling for web photos, structures, and textures; it may reconstruct details.",
+        "Ampliación pesada 4× para fotos web, estructuras y texturas; puede reconstruir detalles.",
+        "Agrandissement lourd 4× pour les photos web, structures et textures ; peut reconstruire des détails.",
+        "Ampliação pesada 4× para fotos da web, estruturas e texturas; pode reconstruir detalhes.",
+        "Peningkatan berat 4× untuk foto web, struktur, dan tekstur; dapat merekonstruksi detail.",
+        "适用于网络照片、结构和纹理的高负载 4× 放大；可能会重建细节。", "वेब फ़ोटो, संरचनाओं और टेक्सचर के लिए भारी 4× अपस्केलिंग; विवरण फिर से बना सकता है।",
+        "تكبير ثقيل 4× لصور الويب والبنى والأنسجة؛ وقد يعيد بناء التفاصيل.",
+        "ওয়েব ফটো, কাঠামো ও টেক্সচারের জন্য ভারী ৪× আপস্কেলিং; বিস্তারিত পুনর্গঠন করতে পারে।",
+        "ویب تصاویر، ساختوں اور بناوٹ کے لیے بھاری 4× افزائی؛ تفصیلات دوبارہ بنا سکتا ہے۔"),
+    "Modello pesante da circa 162 MiB, pensato per ricostruire dettagli e texture.": (
+        "Heavy model of about 162 MiB, designed to reconstruct details and textures.",
+        "Modelo pesado de unos 162 MiB, diseñado para reconstruir detalles y texturas.",
+        "Modèle lourd d’environ 162 Mio, conçu pour reconstruire les détails et les textures.",
+        "Modelo pesado de cerca de 162 MiB, criado para reconstruir detalhes e texturas.",
+        "Model berat sekitar 162 MiB yang dirancang untuk merekonstruksi detail dan tekstur.",
+        "约 162 MiB 的高负载模型，旨在重建细节和纹理。", "लगभग 162 MiB का भारी मॉडल, विवरण और टेक्सचर फिर से बनाने के लिए।",
+        "نموذج ثقيل بحجم يقارب 162 MiB، مصمم لإعادة بناء التفاصيل والأنسجة.",
+        "প্রায় ১৬২ MiB-এর ভারী মডেল, বিস্তারিত ও টেক্সচার পুনর্গঠনের জন্য তৈরি।",
+        "تقریباً 162 MiB کا بھاری ماڈل، تفصیلات اور بناوٹ دوبارہ بنانے کے لیے۔"),
+    "Motore Vulkan ufficiale e modelli Real-ESRGAN per immagini generiche e illustrazioni.": (
+        "Official Vulkan engine and Real-ESRGAN models for general images and illustrations.",
+        "Motor Vulkan oficial y modelos Real-ESRGAN para imágenes generales e ilustraciones.",
+        "Moteur Vulkan officiel et modèles Real-ESRGAN pour les images générales et les illustrations.",
+        "Mecanismo Vulkan oficial e modelos Real-ESRGAN para imagens em geral e ilustrações.",
+        "Mesin Vulkan resmi dan model Real-ESRGAN untuk gambar umum dan ilustrasi.",
+        "适用于通用图像和插画的官方 Vulkan 引擎及 Real-ESRGAN 模型。", "सामान्य छवियों और इलस्ट्रेशन के लिए आधिकारिक Vulkan इंजन और Real-ESRGAN मॉडल।",
+        "محرك Vulkan الرسمي ونماذج Real-ESRGAN للصور العامة والرسوم التوضيحية.",
+        "সাধারণ ছবি ও ইলাস্ট্রেশনের জন্য অফিসিয়াল Vulkan ইঞ্জিন ও Real-ESRGAN মডেল।",
+        "عام تصاویر اور خاکوں کے لیے سرکاری Vulkan انجن اور Real-ESRGAN ماڈلز۔"),
+    "Checkpoint principale per generazione ed editing guidato; file pesante da 7,23 GiB.": (
+        "Main checkpoint for generation and guided editing; large 7.23 GiB file.",
+        "Checkpoint principal para generar y editar con guía; archivo grande de 7,23 GiB.",
+        "Checkpoint principal pour la génération et l’édition guidée ; fichier volumineux de 7,23 Gio.",
+        "Checkpoint principal para geração e edição guiada; arquivo grande de 7,23 GiB.",
+        "Checkpoint utama untuk pembuatan dan penyuntingan terpandu; berkas besar 7,23 GiB.",
+        "用于生成和引导式编辑的主检查点；文件较大，为 7.23 GiB。", "जनरेशन और निर्देशित संपादन के लिए मुख्य चेकपॉइंट; 7.23 GiB की बड़ी फ़ाइल।",
+        "نقطة التحقق الرئيسية للتوليد والتحرير الموجّه؛ ملف كبير بحجم 7.23 GiB.",
+        "জেনারেশন ও নির্দেশিত সম্পাদনার প্রধান চেকপয়েন্ট; ৭.২৩ GiB-এর বড় ফাইল।",
+        "تخلیق اور رہنمائی شدہ تدوین کا بنیادی چیک پوائنٹ؛ 7.23 GiB کی بڑی فائل۔"),
+    "Encoder richiesto da stable-diffusion.cpp per FLUX.2 Klein 4B; 7,50 GiB.": (
+        "Encoder required by stable-diffusion.cpp for FLUX.2 Klein 4B; 7.50 GiB.",
+        "Codificador necesario para FLUX.2 Klein 4B en stable-diffusion.cpp; 7,50 GiB.",
+        "Encodeur requis par stable-diffusion.cpp pour FLUX.2 Klein 4B ; 7,50 Gio.",
+        "Codificador exigido pelo stable-diffusion.cpp para FLUX.2 Klein 4B; 7,50 GiB.",
+        "Encoder yang diperlukan stable-diffusion.cpp untuk FLUX.2 Klein 4B; 7,50 GiB.",
+        "stable-diffusion.cpp 运行 FLUX.2 Klein 4B 所需的编码器；7.50 GiB。", "FLUX.2 Klein 4B के लिए stable-diffusion.cpp द्वारा आवश्यक एन्कोडर; 7.50 GiB।",
+        "المشفّر المطلوب من stable-diffusion.cpp لتشغيل FLUX.2 Klein 4B؛ حجمه 7.50 GiB.",
+        "FLUX.2 Klein 4B-এর জন্য stable-diffusion.cpp-এ প্রয়োজনীয় এনকোডার; ৭.৫০ GiB।",
+        "FLUX.2 Klein 4B کے لیے stable-diffusion.cpp کا مطلوبہ انکوڈر؛ 7.50 GiB۔"),
+    "Decoder richiesto dalla ricetta FLUX.2 Klein 4B; 321 MiB.": (
+        "Decoder required by the FLUX.2 Klein 4B recipe; 321 MiB.",
+        "Decodificador necesario para el flujo FLUX.2 Klein 4B; 321 MiB.",
+        "Décodeur requis par la configuration FLUX.2 Klein 4B ; 321 Mio.",
+        "Decodificador necessário para a configuração FLUX.2 Klein 4B; 321 MiB.",
+        "Decoder yang diperlukan dalam konfigurasi FLUX.2 Klein 4B; 321 MiB.",
+        "FLUX.2 Klein 4B 配置所需的解码器；321 MiB。", "FLUX.2 Klein 4B कॉन्फ़िगरेशन के लिए आवश्यक डिकोडर; 321 MiB।",
+        "مفكّك الترميز المطلوب لإعداد FLUX.2 Klein 4B؛ حجمه 321 MiB.",
+        "FLUX.2 Klein 4B কনফিগারেশনের জন্য প্রয়োজনীয় ডিকোডার; ৩২১ MiB।",
+        "FLUX.2 Klein 4B سیٹ اپ کے لیے مطلوبہ ڈیکوڈر؛ 321 MiB۔"),
+    "Checkpoint singolo per generazione locale e modifica strutturale; download circa 3,97 GiB.": (
+        "Single checkpoint for local generation and structural editing; about 3.97 GiB to download.",
+        "Checkpoint único para generación local y edición estructural; descarga de unos 3,97 GiB.",
+        "Checkpoint unique pour la génération locale et l’édition structurelle ; téléchargement d’environ 3,97 Gio.",
+        "Checkpoint único para geração local e edição estrutural; download de cerca de 3,97 GiB.",
+        "Checkpoint tunggal untuk pembuatan lokal dan penyuntingan struktural; unduhan sekitar 3,97 GiB.",
+        "用于本地生成和结构编辑的单一检查点；下载约 3.97 GiB。", "स्थानीय जनरेशन और संरचनात्मक संपादन के लिए एकल चेकपॉइंट; लगभग 3.97 GiB डाउनलोड।",
+        "نقطة تحقق واحدة للتوليد المحلي والتحرير البنيوي؛ حجم التنزيل نحو 3.97 GiB.",
+        "স্থানীয় জেনারেশন ও কাঠামোগত সম্পাদনার একক চেকপয়েন্ট; ডাউনলোড প্রায় ৩.৯৭ GiB।",
+        "مقامی تخلیق اور ساختی تدوین کے لیے واحد چیک پوائنٹ؛ تقریباً 3.97 GiB ڈاؤن لوڈ۔"),
+    "Condizionamento dei bordi per la modifica strutturale; download circa 1,35 GiB.": (
+        "Edge conditioning for structural editing; about 1.35 GiB to download.",
+        "Condicionamiento de bordes para edición estructural; descarga de unos 1,35 GiB.",
+        "Conditionnement des contours pour l’édition structurelle ; téléchargement d’environ 1,35 Gio.",
+        "Condicionamento de bordas para edição estrutural; download de cerca de 1,35 GiB.",
+        "Pengondisian tepi untuk penyuntingan struktural; unduhan sekitar 1,35 GiB.",
+        "用于结构编辑的边缘条件控制；下载约 1.35 GiB。", "संरचनात्मक संपादन के लिए किनारा नियंत्रण; लगभग 1.35 GiB डाउनलोड।",
+        "تهيئة الحواف للتحرير البنيوي؛ حجم التنزيل نحو 1.35 GiB.",
+        "কাঠামোগত সম্পাদনার জন্য প্রান্ত-নিয়ন্ত্রণ; ডাউনলোড প্রায় ১.৩৫ GiB।",
+        "ساختی تدوین کے لیے کناروں کی رہنمائی؛ تقریباً 1.35 GiB ڈاؤن لوڈ۔"),
+    "Adattatore opzionale per accelerare Stable Diffusion 1.5; download circa 135 MiB.": (
+        "Optional adapter to speed up Stable Diffusion 1.5; about 135 MiB to download.",
+        "Adaptador opcional para acelerar Stable Diffusion 1.5; descarga de unos 135 MiB.",
+        "Adaptateur facultatif pour accélérer Stable Diffusion 1.5 ; téléchargement d’environ 135 Mio.",
+        "Adaptador opcional para acelerar o Stable Diffusion 1.5; download de cerca de 135 MiB.",
+        "Adaptor opsional untuk mempercepat Stable Diffusion 1.5; unduhan sekitar 135 MiB.",
+        "用于加速 Stable Diffusion 1.5 的可选适配器；下载约 135 MiB。", "Stable Diffusion 1.5 का काम तेज़ करने वाला वैकल्पिक एडाप्टर; लगभग 135 MiB डाउनलोड।",
+        "محوّل اختياري لتسريع Stable Diffusion 1.5؛ حجم التنزيل نحو 135 MiB.",
+        "Stable Diffusion 1.5 দ্রুত করার ঐচ্ছিক অ্যাডাপ্টার; ডাউনলোড প্রায় ১৩৫ MiB।",
+        "Stable Diffusion 1.5 کو تیز کرنے والا اختیاری اڈاپٹر؛ تقریباً 135 MiB ڈاؤن لوڈ۔"),
+    "Motore locale per il profilo FLUX.2 Klein 4B; richiede GPU e driver con Vulkan.": (
+        "Local engine for the FLUX.2 Klein 4B profile; requires a GPU and Vulkan drivers.",
+        "Motor local para el perfil FLUX.2 Klein 4B; requiere una GPU y controladores Vulkan.",
+        "Moteur local pour le profil FLUX.2 Klein 4B ; nécessite un GPU et des pilotes Vulkan.",
+        "Mecanismo local para o perfil FLUX.2 Klein 4B; requer GPU e drivers Vulkan.",
+        "Mesin lokal untuk profil FLUX.2 Klein 4B; memerlukan GPU dan driver Vulkan.",
+        "FLUX.2 Klein 4B 配置的本地引擎；需要 GPU 和 Vulkan 驱动程序。", "FLUX.2 Klein 4B प्रोफ़ाइल के लिए स्थानीय इंजन; GPU और Vulkan ड्राइवर आवश्यक हैं।",
+        "محرك محلي لملف FLUX.2 Klein 4B؛ يتطلب وحدة GPU وبرامج تشغيل Vulkan.",
+        "FLUX.2 Klein 4B প্রোফাইলের স্থানীয় ইঞ্জিন; GPU ও Vulkan ড্রাইভার প্রয়োজন।",
+        "FLUX.2 Klein 4B پروفائل کا مقامی انجن؛ GPU اور Vulkan ڈرائیور درکار ہیں۔"),
+    "Lettore video per importare ed estrarre i frame; download esterno di circa 170 MB.": (
+        "Video reader for importing clips and extracting frames; external download of about 170 MB.",
+        "Lector de vídeo para importar clips y extraer fotogramas; descarga externa de unos 170 MB.",
+        "Lecteur vidéo pour importer des clips et extraire des images ; téléchargement externe d’environ 170 Mo.",
+        "Leitor de vídeo para importar clipes e extrair quadros; download externo de cerca de 170 MB.",
+        "Pembaca video untuk mengimpor klip dan mengekstrak frame; unduhan eksternal sekitar 170 MB.",
+        "用于导入视频并提取帧的视频读取器；外部下载约 170 MB。", "वीडियो आयात करने और फ़्रेम निकालने के लिए रीडर; लगभग 170 MB का बाहरी डाउनलोड।",
+        "قارئ فيديو لاستيراد المقاطع واستخراج الإطارات؛ تنزيل خارجي بحجم نحو 170 MB.",
+        "ভিডিও আমদানি ও ফ্রেম বের করার রিডার; বাইরের উৎস থেকে প্রায় ১৭০ MB ডাউনলোড।",
+        "ویڈیو درآمد اور فریم نکالنے کا ریڈر؛ بیرونی ڈاؤن لوڈ تقریباً 170 MB۔"),
     "Rifletti orizzontale": ("Flip Horizontal", "Reflejar horizontalmente", "Retourner horizontalement",
                              "Espelhar horizontalmente", "Balik Horizontal", "水平翻转",
                              "क्षैतिज पलटें", "انعكاس أفقي", "অনুভূমিকভাবে উল্টান", "افقی پلٹیں"),
@@ -556,10 +1007,250 @@ for _phrase, _translations in _RELEASE_LABEL_TRANSLATIONS.items():
     for _locale, _translated in zip(_LOCALE_ORDER, _translations):
         _CORE.setdefault(_locale, {})[_phrase] = _translated
 
+_PAINT_COLOR_TRANSLATIONS = {
+    "Nero": ("Black", "Negro", "Noir", "Preto", "Hitam", "黑色", "काला", "أسود", "কালো", "سیاہ"),
+    "Grigio scuro": ("Dark gray", "Gris oscuro", "Gris foncé", "Cinza-escuro", "Abu-abu tua", "深灰色", "गहरा धूसर", "رمادي داكن", "গাঢ় ধূসর", "گہرا سرمئی"),
+    "Grigio": ("Gray", "Gris", "Gris", "Cinza", "Abu-abu", "灰色", "धूसर", "رمادي", "ধূসর", "سرمئی"),
+    "Bianco": ("White", "Blanco", "Blanc", "Branco", "Putih", "白色", "सफ़ेद", "أبيض", "সাদা", "سفید"),
+    "Borgogna": ("Burgundy", "Burdeos", "Bordeaux", "Bordô", "Burgundi", "勃艮第红", "बरगंडी", "عنابي", "বারগান্ডি", "قرمزی مائل به عنابی"),
+    "Rosso": ("Red", "Rojo", "Rouge", "Vermelho", "Merah", "红色", "लाल", "أحمر", "লাল", "سرخ"),
+    "Corallo": ("Coral", "Coral", "Corail", "Coral", "Koral", "珊瑚色", "मूंगा", "مرجاني", "কোরাল", "مرجانی"),
+    "Arancione": ("Orange", "Naranja", "Orange", "Laranja", "Jingga", "橙色", "नारंगी", "برتقالي", "কমলা", "نارنجی"),
+    "Giallo": ("Yellow", "Amarillo", "Jaune", "Amarelo", "Kuning", "黄色", "पीला", "أصفر", "হলুদ", "پیلا"),
+    "Giallo chiaro": ("Light yellow", "Amarillo claro", "Jaune clair", "Amarelo-claro", "Kuning muda", "浅黄色", "हल्का पीला", "أصفر فاتح", "হালকা হলুদ", "ہلکا پیلا"),
+    "Verde": ("Green", "Verde", "Vert", "Verde", "Hijau", "绿色", "हरा", "أخضر", "সবুজ", "سبز"),
+    "Verde brillante": ("Bright green", "Verde brillante", "Vert vif", "Verde vivo", "Hijau cerah", "亮绿色", "चमकीला हरा", "أخضر زاهٍ", "উজ্জ্বল সবুজ", "چمک دار سبز"),
+    "Petrolio": ("Teal", "Verde azulado", "Sarcelle", "Verde-petróleo", "Hijau kebiruan", "蓝绿色", "नील-हरित", "أزرق مخضر", "টিল", "نیلگوں سبز"),
+    "Ciano": ("Cyan", "Cian", "Cyan", "Ciano", "Sian", "青色", "सियान", "سماوي", "সায়ান", "سائین"),
+    "Celeste": ("Light blue", "Celeste", "Bleu clair", "Azul-claro", "Biru muda", "浅蓝色", "हल्का नीला", "أزرق فاتح", "হালকা নীল", "ہلکا نیلا"),
+    "Azzurro": ("Sky blue", "Azul celeste", "Bleu ciel", "Azul-celeste", "Biru langit", "天蓝色", "आसमानी", "أزرق سماوي", "আকাশি", "آسمانی"),
+    "Blu": ("Blue", "Azul", "Bleu", "Azul", "Biru", "蓝色", "नीला", "أزرق", "নীল", "نیلا"),
+    "Indaco": ("Indigo", "Índigo", "Indigo", "Índigo", "Nila", "靛蓝", "जामुनी", "نيلي", "নীলচে বেগুনি", "نیلگوں"),
+    "Viola": ("Violet", "Violeta", "Violet", "Violeta", "Ungu", "紫色", "बैंगनी", "بنفسجي", "বেগুনি", "جامنی"),
+    "Magenta": ("Magenta", "Magenta", "Magenta", "Magenta", "Magenta", "品红", "मैजेंटा", "أرجواني", "ম্যাজেন্টা", "میجنٹا"),
+    "Rosa": ("Pink", "Rosa", "Rose", "Rosa", "Merah muda", "粉色", "गुलाबी", "وردي", "গোলাপি", "گلابی"),
+    "Marrone": ("Brown", "Marrón", "Marron", "Marrom", "Cokelat", "棕色", "भूरा", "بني", "বাদামি", "بھورا"),
+    "Caramello": ("Caramel", "Caramelo", "Caramel", "Caramelo", "Karamel", "焦糖色", "कारमेल", "كراميل", "ক্যারামেল", "کیریمل"),
+    "Beige": ("Beige", "Beige", "Beige", "Bege", "Krem", "米色", "बेज", "بيج", "বেইজ", "بیج"),
+    "Grigio azzurro": ("Blue gray", "Gris azulado", "Gris bleuté", "Cinza-azulado", "Abu-abu kebiruan", "蓝灰色", "नीला धूसर", "رمادي مزرق", "নীলচে ধূসর", "نیلا سرمئی"),
+}
+for _phrase, _translations in _PAINT_COLOR_TRANSLATIONS.items():
+    if len(_translations) != len(_LOCALE_ORDER):
+        raise ValueError(f"Bad paint color localization row: {_phrase}")
+    for _locale, _translated in zip(_LOCALE_ORDER, _translations):
+        _CORE.setdefault(_locale, {})[_phrase] = _translated
+
+# Component descriptions and use notes live in external_components.py so the
+# installer metadata stays authoritative. Bind their localized display copy
+# here by component id; the Italian source strings remain the catalog keys.
+from external_components import COMPONENTS as _EXTERNAL_COMPONENTS
+
+_COMPONENT_USE_NOTE_TRANSLATIONS = {
+    "inspyrenet": (
+        "The app downloads the file from the linked ONNX release and checks its size and SHA-256. License and attribution files must accompany distribution of the model.",
+        "La aplicación descarga el archivo de la versión ONNX enlazada y comprueba su tamaño y SHA-256. La distribución del modelo debe incluir los archivos de licencia y atribución.",
+        "L’application télécharge le fichier depuis la version ONNX indiquée et vérifie sa taille et son SHA-256. Les fichiers de licence et d’attribution doivent accompagner toute distribution du modèle.",
+        "O app baixa o arquivo da versão ONNX indicada e confere o tamanho e o SHA-256. Os arquivos de licença e atribuição devem acompanhar a distribuição do modelo.",
+        "Aplikasi mengunduh berkas dari rilis ONNX yang ditautkan lalu memeriksa ukuran dan SHA-256. Berkas lisensi dan atribusi harus disertakan saat model didistribusikan.",
+        "应用会从所链接的 ONNX 发布页面下载文件，并检查文件大小和 SHA-256。分发该模型时必须一并提供许可证和署名文件。",
+        "ऐप लिंक की गई ONNX रिलीज़ से फ़ाइल डाउनलोड करता है और आकार तथा SHA-256 जाँचता है। मॉडल वितरित करते समय लाइसेंस और श्रेय फ़ाइलें साथ देना आवश्यक है।",
+        "ينزّل التطبيق الملف من إصدار ONNX المرتبط ويتحقق من حجمه وبصمة SHA-256. يجب إرفاق ملفات الترخيص والإسناد عند توزيع النموذج.",
+        "অ্যাপটি লিংক করা ONNX রিলিজ থেকে ফাইল ডাউনলোড করে এবং আকার ও SHA-256 যাচাই করে। মডেল বিতরণের সময় লাইসেন্স ও স্বীকৃতির ফাইল সঙ্গে দিতে হবে।",
+        "ایپ لنک شدہ ONNX ریلیز سے فائل ڈاؤن لوڈ کرتی ہے اور اس کا سائز اور SHA-256 جانچتی ہے۔ ماڈل تقسیم کرتے وقت لائسنس اور انتساب کی فائلیں ساتھ دینا ضروری ہے۔",
+    ),
+    "birefnet-dynamic": (
+        "The author confirms the weights are MIT-licensed but has also publicly discussed training-data terms. Installation does not guarantee rights for every commercial use; consult the linked sources if this matters to your use.",
+        "El autor confirma que los pesos tienen licencia MIT, pero también ha hablado públicamente sobre las condiciones de los datos de entrenamiento. La instalación no garantiza derechos para todos los usos comerciales; consulta las fuentes enlazadas si esto es importante para tu caso.",
+        "L’auteur confirme que les poids sont sous licence MIT, mais a aussi évoqué publiquement les conditions des données d’entraînement. L’installation ne garantit pas les droits pour tout usage commercial ; consultez les sources liées si ce point est déterminant.",
+        "O autor confirma que os pesos usam a licença MIT, mas também discutiu publicamente os termos dos dados de treinamento. A instalação não garante os direitos para todo uso comercial; consulte as fontes vinculadas se isso for importante para seu caso.",
+        "Penulis memastikan bobot berlisensi MIT, tetapi juga pernah membahas ketentuan data pelatihan secara publik. Instalasi tidak menjamin hak untuk setiap penggunaan komersial; periksa sumber tertaut jika hal ini penting bagi penggunaan Anda.",
+        "作者确认权重采用 MIT 许可证，但也曾公开讨论训练数据的使用条件。安装并不保证所有商业用途均有相应权利；如这对您的用途很重要，请查阅所链接的来源。",
+        "लेखक पुष्टि करते हैं कि वज़न MIT लाइसेंस के अंतर्गत हैं, लेकिन प्रशिक्षण डेटा की शर्तों पर सार्वजनिक चर्चा भी हुई है। इंस्टॉल करने से हर व्यावसायिक उपयोग के अधिकार की गारंटी नहीं मिलती; यह आपके लिए महत्वपूर्ण हो तो लिंक किए गए स्रोत देखें।",
+        "يؤكد المؤلف أن الأوزان مرخصة بموجب MIT، لكنه ناقش علنًا أيضًا شروط بيانات التدريب. لا يضمن التثبيت حقوق كل استخدام تجاري؛ راجع المصادر المرتبطة إذا كان ذلك مهمًا لاستخدامك.",
+        "লেখক নিশ্চিত করেছেন যে ওজনগুলো MIT লাইসেন্সের অধীনে, তবে প্রশিক্ষণ-তথ্যের শর্ত নিয়েও প্রকাশ্যে আলোচনা করেছেন। ইনস্টল করলেই সব বাণিজ্যিক ব্যবহারের অধিকার নিশ্চিত হয় না; বিষয়টি গুরুত্বপূর্ণ হলে লিংক করা উৎস দেখুন।",
+        "مصنف تصدیق کرتا ہے کہ وزن MIT لائسنس کے تحت ہیں، مگر تربیتی ڈیٹا کی شرائط پر عوامی گفتگو بھی کی ہے۔ انسٹال کرنے سے ہر تجارتی استعمال کے حقوق کی ضمانت نہیں ملتی؛ یہ آپ کے لیے اہم ہو تو منسلک ذرائع دیکھیں۔",
+    ),
+    "upscale-hfa2k-span": (
+        "The safetensors weight is pinned to an immutable revision and checked by size and SHA-256. The official page describes it as a 2× anime model and provides the author attribution.",
+        "El peso safetensors está fijado a una revisión inmutable y se comprueba por tamaño y SHA-256. La página oficial lo describe como un modelo 2× para anime e incluye la atribución del autor.",
+        "Le poids safetensors est fixé à une révision immuable et vérifié par sa taille et son SHA-256. La page officielle le présente comme un modèle 2× pour anime et indique l’attribution de l’auteur.",
+        "O peso safetensors está fixado em uma revisão imutável e é verificado pelo tamanho e SHA-256. A página oficial o descreve como modelo 2× para anime e informa a atribuição do autor.",
+        "Bobot safetensors dipatok pada revisi yang tidak berubah, lalu diperiksa berdasarkan ukuran dan SHA-256. Halaman resmi menyebutnya model anime 2× dan mencantumkan atribusi penulis.",
+        "Safetensors 权重固定到不可变版本，并通过大小和 SHA-256 校验。官方页面将其描述为 2× 动漫模型，并提供作者署名信息。",
+        "Safetensors वज़न को अपरिवर्तनीय संस्करण पर पिन किया गया है और आकार व SHA-256 से जाँचा जाता है। आधिकारिक पृष्ठ इसे anime के लिए 2× मॉडल बताता है और लेखक का श्रेय देता है।",
+        "ثُبّتت أوزان safetensors على مراجعة غير قابلة للتغيير، ويُتحقق منها بالحجم وبصمة SHA-256. تصفها الصفحة الرسمية بأنها نموذج 2× للأنمي وتذكر إسناد المؤلف.",
+        "Safetensors ওজন অপরিবর্তনীয় রিভিশনে স্থির করা এবং আকার ও SHA-256 দিয়ে যাচাই করা হয়। অফিসিয়াল পৃষ্ঠায় একে অ্যানিমের ২× মডেল বলা হয়েছে এবং লেখকের স্বীকৃতি দেওয়া আছে।",
+        "Safetensors وزن ایک ناقابلِ تبدیلی ریویژن پر مقفل ہے اور سائز و SHA-256 سے جانچا جاتا ہے۔ سرکاری صفحہ اسے اینیمی کے لیے 2× ماڈل بتاتا اور مصنف کا انتساب دیتا ہے۔",
+    ),
+    "upscale-hfa2k-realplksr": (
+        "Hugging Face lists CC BY 4.0, while the author's GitHub release page says CC-BY-0.4. These labels conflict; we do not assume the release label is a typo. If you need certainty about rights, do not rely on an assumed correction—ask the author. Model: https://huggingface.co/Phips/4xHFA2k_ludvae_realplksr_dysample/tree/96c2a2e13fee3f9926a13c8d80c6923fcc9d15bc. Author release: https://github.com/Phhofm/models/releases/tag/4xHFA2k_ludvae_realplksr_dysample. The weight is not bundled with the installer; the safetensors file is pinned to a revision and SHA-256, with attribution.",
+        "Hugging Face indica CC BY 4.0, mientras que la página de lanzamientos de GitHub del autor indica CC-BY-0.4. Las etiquetas discrepan; no damos por hecho que la de la versión sea un error tipográfico. Si necesitas certeza sobre los derechos, no presupongas una corrección: consulta al autor. Modelo: https://huggingface.co/Phips/4xHFA2k_ludvae_realplksr_dysample/tree/96c2a2e13fee3f9926a13c8d80c6923fcc9d15bc. Versión del autor: https://github.com/Phhofm/models/releases/tag/4xHFA2k_ludvae_realplksr_dysample. El peso no se incluye en el instalador; el archivo safetensors está fijado a una revisión y SHA-256, con atribución.",
+        "Hugging Face indique CC BY 4.0, tandis que la page des versions GitHub de l’auteur indique CC-BY-0.4. Ces mentions divergent ; nous ne supposons pas que celle de la version soit une faute de frappe. Si vous avez besoin de certitude sur les droits, ne présumez pas d’une correction et demandez confirmation à l’auteur. Modèle : https://huggingface.co/Phips/4xHFA2k_ludvae_realplksr_dysample/tree/96c2a2e13fee3f9926a13c8d80c6923fcc9d15bc. Version de l’auteur : https://github.com/Phhofm/models/releases/tag/4xHFA2k_ludvae_realplksr_dysample. Le poids n’est pas inclus dans l’installeur ; le fichier safetensors est fixé à une révision et à un SHA-256, avec attribution.",
+        "O Hugging Face informa CC BY 4.0, enquanto a página de releases do GitHub do autor informa CC-BY-0.4. As indicações divergem; não presumimos que a da release seja um erro de digitação. Se precisar de certeza sobre os direitos, não presuma uma correção: consulte o autor. Modelo: https://huggingface.co/Phips/4xHFA2k_ludvae_realplksr_dysample/tree/96c2a2e13fee3f9926a13c8d80c6923fcc9d15bc. Release do autor: https://github.com/Phhofm/models/releases/tag/4xHFA2k_ludvae_realplksr_dysample. O peso não vem no instalador; o arquivo safetensors é fixado a uma revisão e SHA-256, com atribuição.",
+        "Hugging Face mencantumkan CC BY 4.0, sedangkan halaman rilis GitHub penulis mencantumkan CC-BY-0.4. Keterangan ini bertentangan; kami tidak menganggap keterangan rilis sebagai salah ketik. Jika kepastian hak diperlukan, jangan mengandalkan dugaan koreksi—tanyakan kepada penulis. Model: https://huggingface.co/Phips/4xHFA2k_ludvae_realplksr_dysample/tree/96c2a2e13fee3f9926a13c8d80c6923fcc9d15bc. Rilis penulis: https://github.com/Phhofm/models/releases/tag/4xHFA2k_ludvae_realplksr_dysample. Bobot tidak disertakan dalam installer; berkas safetensors dipatok ke revisi dan SHA-256, beserta atribusi.",
+        "Hugging Face 标注 CC BY 4.0，而作者的 GitHub 发布页面标注 CC-BY-0.4。两种标注不一致；我们不推定发布页面的标注是笔误。如果您需要确定权利，请勿自行假定已纠正，应向作者确认。模型：https://huggingface.co/Phips/4xHFA2k_ludvae_realplksr_dysample/tree/96c2a2e13fee3f9926a13c8d80c6923fcc9d15bc。作者发布页：https://github.com/Phhofm/models/releases/tag/4xHFA2k_ludvae_realplksr_dysample。安装程序不包含权重；safetensors 文件固定到指定版本并校验 SHA-256，同时保留署名。",
+        "Hugging Face CC BY 4.0 बताता है, जबकि लेखक का GitHub रिलीज़ पृष्ठ CC-BY-0.4 बताता है। ये विवरण अलग हैं; हम रिलीज़ वाले विवरण को टाइपो नहीं मानते। अधिकारों की निश्चितता चाहिए तो स्वयं सुधार मानकर न चलें—लेखक से पुष्टि लें। मॉडल: https://huggingface.co/Phips/4xHFA2k_ludvae_realplksr_dysample/tree/96c2a2e13fee3f9926a13c8d80c6923fcc9d15bc. लेखक रिलीज़: https://github.com/Phhofm/models/releases/tag/4xHFA2k_ludvae_realplksr_dysample. वज़न इंस्टॉलर में शामिल नहीं है; safetensors फ़ाइल एक निश्चित संस्करण और SHA-256 से बँधी है, और श्रेय दिया गया है।",
+        "يذكر Hugging Face ترخيص CC BY 4.0، بينما تذكر صفحة إصدارات GitHub للمؤلف CC-BY-0.4. الوصفان متعارضان؛ ولا نفترض أن وصف الإصدار خطأ مطبعي. إذا كنت تحتاج إلى يقين بشأن الحقوق، فلا تفترض تصحيحًا واسأل المؤلف. النموذج: https://huggingface.co/Phips/4xHFA2k_ludvae_realplksr_dysample/tree/96c2a2e13fee3f9926a13c8d80c6923fcc9d15bc. إصدار المؤلف: https://github.com/Phhofm/models/releases/tag/4xHFA2k_ludvae_realplksr_dysample. لا تُضمّن الأوزان في المثبّت؛ ملف safetensors مثبت على مراجعة وبصمة SHA-256 مع الإسناد.",
+        "Hugging Face CC BY 4.0 উল্লেখ করে, আর লেখকের GitHub রিলিজ পৃষ্ঠা CC-BY-0.4 বলে। তথ্য দুটি মেলে না; রিলিজের লেখাকে আমরা টাইপো ধরে নিচ্ছি না। অধিকার সম্পর্কে নিশ্চিত হতে হলে অনুমান করে সংশোধন না করে লেখকের কাছে জিজ্ঞাসা করুন। মডেল: https://huggingface.co/Phips/4xHFA2k_ludvae_realplksr_dysample/tree/96c2a2e13fee3f9926a13c8d80c6923fcc9d15bc. লেখকের রিলিজ: https://github.com/Phhofm/models/releases/tag/4xHFA2k_ludvae_realplksr_dysample. ওজন ইনস্টলারে নেই; safetensors ফাইল নির্দিষ্ট রিভিশন ও SHA-256-এ স্থির, সঙ্গে স্বীকৃতি দেওয়া আছে।",
+        "Hugging Face پر CC BY 4.0 درج ہے، جبکہ مصنف کے GitHub ریلیز صفحے پر CC-BY-0.4 لکھا ہے۔ دونوں اندراجات مختلف ہیں؛ ہم ریلیز والے اندراج کو ٹائپو نہیں سمجھتے۔ حقوق کی یقین دہانی درکار ہو تو خود سے درستگی فرض نہ کریں، مصنف سے پوچھیں۔ ماڈل: https://huggingface.co/Phips/4xHFA2k_ludvae_realplksr_dysample/tree/96c2a2e13fee3f9926a13c8d80c6923fcc9d15bc. مصنف کی ریلیز: https://github.com/Phhofm/models/releases/tag/4xHFA2k_ludvae_realplksr_dysample. وزن انسٹالر میں شامل نہیں؛ safetensors فائل مخصوص ریویژن اور SHA-256 کے ساتھ مقفل ہے اور انتساب موجود ہے۔",
+    ),
+    "upscale-lexica-dat2": (
+        "The safetensors weight is pinned to an immutable revision and checked by size and SHA-256. The official page describes it as a 4× model for AI-generated images.",
+        "El peso safetensors está fijado a una revisión inmutable y se comprueba por tamaño y SHA-256. La página oficial lo describe como un modelo 4× para imágenes generadas con IA.",
+        "Le poids safetensors est fixé à une révision immuable et vérifié par sa taille et son SHA-256. La page officielle le présente comme un modèle 4× pour les images générées par IA.",
+        "O peso safetensors está fixado em uma revisão imutável e é verificado pelo tamanho e SHA-256. A página oficial o descreve como modelo 4× para imagens geradas por IA.",
+        "Bobot safetensors dipatok pada revisi yang tidak berubah dan diperiksa berdasarkan ukuran serta SHA-256. Halaman resmi menyebutnya model 4× untuk gambar buatan AI.",
+        "Safetensors 权重固定到不可变版本，并通过大小和 SHA-256 校验。官方页面将其描述为用于 AI 生成图像的 4× 模型。", "Safetensors वज़न को अपरिवर्तनीय संस्करण पर पिन किया गया है और आकार व SHA-256 से जाँचा जाता है। आधिकारिक पृष्ठ इसे AI-निर्मित छवियों के लिए 4× मॉडल बताता है।",
+        "ثُبّتت أوزان safetensors على مراجعة غير قابلة للتغيير، ويُتحقق منها بالحجم وبصمة SHA-256. تصفها الصفحة الرسمية بأنها نموذج 4× للصور المنشأة بالذكاء الاصطناعي.",
+        "Safetensors ওজন অপরিবর্তনীয় রিভিশনে স্থির এবং আকার ও SHA-256 দিয়ে যাচাই করা হয়। অফিসিয়াল পৃষ্ঠায় একে এআই-তৈরি ছবির ৪× মডেল বলা হয়েছে।",
+        "Safetensors وزن ناقابلِ تبدیلی ریویژن پر مقفل ہے اور سائز و SHA-256 سے جانچا جاتا ہے۔ سرکاری صفحہ اسے AI سے بنی تصاویر کے لیے 4× ماڈل بتاتا ہے۔",
+    ),
+    "upscale-realwebphoto-atd": (
+        "The safetensors weight is pinned to an immutable revision and checked by size and SHA-256. The official page describes it for web photos and degradation from compression, resizing, and blur.",
+        "El peso safetensors está fijado a una revisión inmutable y se comprueba por tamaño y SHA-256. La página oficial lo recomienda para fotos web y degradación por compresión, cambio de tamaño y desenfoque.",
+        "Le poids safetensors est fixé à une révision immuable et vérifié par sa taille et son SHA-256. La page officielle le destine aux photos web dégradées par la compression, le redimensionnement et le flou.",
+        "O peso safetensors está fixado em uma revisão imutável e é verificado pelo tamanho e SHA-256. A página oficial o descreve para fotos da web degradadas por compressão, redimensionamento e desfoque.",
+        "Bobot safetensors dipatok pada revisi yang tidak berubah dan diperiksa berdasarkan ukuran serta SHA-256. Halaman resmi menyebut penggunaan untuk foto web yang rusak karena kompresi, perubahan ukuran, dan buram.",
+        "Safetensors 权重固定到不可变版本，并通过大小和 SHA-256 校验。官方页面将其用于因压缩、缩放和模糊而退化的网络照片。", "Safetensors वज़न अपरिवर्तनीय संस्करण पर पिन है और आकार व SHA-256 से जाँचा जाता है। आधिकारिक पृष्ठ इसे संपीड़न, आकार बदलने और धुंधलेपन से खराब वेब फ़ोटो के लिए बताता है।",
+        "ثُبّتت أوزان safetensors على مراجعة غير قابلة للتغيير، ويُتحقق منها بالحجم وبصمة SHA-256. تخصصها الصفحة الرسمية لصور الويب المتدهورة بسبب الضغط وتغيير الحجم والضبابية.",
+        "Safetensors ওজন অপরিবর্তনীয় রিভিশনে স্থির এবং আকার ও SHA-256 দিয়ে যাচাই করা হয়। অফিসিয়াল পৃষ্ঠায় কম্প্রেশন, রিসাইজ ও ঝাপসায় ক্ষতিগ্রস্ত ওয়েব ফটোর জন্য বলা হয়েছে।",
+        "Safetensors وزن ناقابلِ تبدیلی ریویژن پر مقفل اور سائز و SHA-256 سے جانچا جاتا ہے۔ سرکاری صفحہ اسے کمپریشن، سائز بدلنے اور دھندلاہٹ سے متاثر ویب تصاویر کے لیے بتاتا ہے۔",
+    ),
+    "upscale-real-hat-sharper": (
+        "The mirror page says the file contains original HAT weights and lists Apache-2.0. The .pth file is pinned to an immutable revision and checked by size and SHA-256.",
+        "La página del mirror indica que el archivo contiene los pesos HAT originales y señala Apache-2.0. El archivo .pth está fijado a una revisión inmutable y se comprueba por tamaño y SHA-256.",
+        "La page miroir indique que le fichier contient les poids HAT d’origine et mentionne Apache-2.0. Le fichier .pth est fixé à une révision immuable et vérifié par sa taille et son SHA-256.",
+        "A página do espelho diz que o arquivo contém os pesos HAT originais e indica Apache-2.0. O arquivo .pth está fixado em uma revisão imutável e é verificado pelo tamanho e SHA-256.",
+        "Halaman mirror menyatakan berkas berisi bobot HAT asli dan mencantumkan Apache-2.0. Berkas .pth dipatok ke revisi yang tidak berubah dan diperiksa berdasarkan ukuran serta SHA-256.",
+        "镜像页面称该文件包含原始 HAT 权重，并标注 Apache-2.0。.pth 文件固定到不可变版本，并通过大小和 SHA-256 校验。", "मिरर पृष्ठ कहता है कि फ़ाइल में मूल HAT वज़न हैं और Apache-2.0 बताता है। .pth फ़ाइल अपरिवर्तनीय संस्करण पर पिन है और आकार व SHA-256 से जाँची जाती है।",
+        "تذكر صفحة المرآة أن الملف يحتوي على أوزان HAT الأصلية وتشير إلى Apache-2.0. ثُبّت ملف .pth على مراجعة غير قابلة للتغيير ويُتحقق منه بالحجم وبصمة SHA-256.",
+        "মিরর পৃষ্ঠায় বলা হয়েছে ফাইলে আসল HAT ওজন রয়েছে এবং Apache-2.0 উল্লেখ করা হয়েছে। .pth ফাইল অপরিবর্তনীয় রিভিশনে স্থির এবং আকার ও SHA-256 দিয়ে যাচাই করা হয়।",
+        "مرر صفحے کے مطابق فائل میں اصل HAT وزن ہیں اور Apache-2.0 درج ہے۔ .pth فائل ناقابلِ تبدیلی ریویژن پر مقفل ہے اور سائز و SHA-256 سے جانچی جاتی ہے۔",
+    ),
+    "upscale-realesrgan-ncnn": (
+        "NOTICE: this downloads the official Real-ESRGAN archive; it is not bundled with the app. The code's BSD-3-Clause and the engine's MIT license do not by themselves clarify rights for pretrained weights. Official issue #677 asks whether RealESRGAN_x4plus weights (including the NCNN files used here) and processed images may be used commercially; it remains open without a maintainer response. Before commercial use, ask the authors using Contact Author. Installation is not a license or guarantee of commercial-use rights.",
+        "AVISO: se descarga el archivo oficial de Real-ESRGAN; no viene incluido en la aplicación. Las licencias BSD-3-Clause del código y MIT del motor no aclaran por sí solas los derechos de los pesos preentrenados. La incidencia oficial #677 pregunta si los pesos RealESRGAN_x4plus (incluidos aquí los archivos NCNN) y las imágenes procesadas pueden usarse comercialmente; sigue abierta y sin respuesta del mantenedor. Antes de un uso comercial, consulta a los autores con Contactar al autor. La instalación no otorga licencia ni garantiza derechos de uso comercial.",
+        "AVERTISSEMENT : le téléchargement est l’archive officielle Real-ESRGAN, qui n’est pas incluse dans l’application. Les licences BSD-3-Clause du code et MIT du moteur ne clarifient pas à elles seules les droits sur les poids préentraînés. La demande officielle n° 677 demande si les poids RealESRGAN_x4plus (y compris les fichiers NCNN utilisés ici) et les images traitées peuvent être utilisés commercialement ; elle est toujours ouverte, sans réponse du mainteneur. Avant tout usage commercial, demandez confirmation aux auteurs avec Contacter l’auteur. L’installation ne constitue ni une licence ni une garantie de droits commerciaux.",
+        "AVISO: o download é o arquivo oficial do Real-ESRGAN, não incluído no app. As licenças BSD-3-Clause do código e MIT do mecanismo, por si só, não esclarecem os direitos sobre os pesos pré-treinados. A issue oficial #677 pergunta se os pesos RealESRGAN_x4plus (incluindo os arquivos NCNN usados aqui) e as imagens processadas podem ser usados comercialmente; ela continua aberta, sem resposta do mantenedor. Antes de uso comercial, confirme com os autores pelo botão Contatar autor. A instalação não é uma licença nem garante direitos de uso comercial.",
+        "PERHATIAN: unduhan ini adalah arsip resmi Real-ESRGAN dan tidak disertakan dalam aplikasi. Lisensi BSD-3-Clause untuk kode dan MIT untuk mesin tidak dengan sendirinya menjelaskan hak atas bobot pralatih. Issue resmi #677 menanyakan apakah bobot RealESRGAN_x4plus (termasuk berkas NCNN yang digunakan di sini) dan gambar hasil olahan boleh digunakan secara komersial; issue tersebut masih terbuka tanpa jawaban maintainer. Sebelum penggunaan komersial, tanyakan kepada penulis melalui tombol Hubungi penulis. Instalasi bukan lisensi dan tidak menjamin hak penggunaan komersial.",
+        "注意：下载的是 Real-ESRGAN 官方压缩包，应用程序不包含该文件。代码的 BSD-3-Clause 许可证和引擎的 MIT 许可证本身并未说明预训练权重的使用权。官方问题 #677 询问 RealESRGAN_x4plus 权重（包括此处使用的 NCNN 文件）及处理后的图像是否可用于商业用途；该问题仍未关闭，维护者尚未回复。商业使用前，请通过“联系作者”向作者确认。安装不构成许可证，也不保证商业使用权。",
+        "ध्यान दें: डाउनलोड आधिकारिक Real-ESRGAN संग्रह है और ऐप में शामिल नहीं है। कोड का BSD-3-Clause और इंजन का MIT लाइसेंस अपने-आप में प्रीट्रेन्ड वज़न के अधिकार स्पष्ट नहीं करते। आधिकारिक issue #677 पूछता है कि RealESRGAN_x4plus वज़न (यहाँ उपयोग की गई NCNN फ़ाइलों सहित) और संसाधित छवियों का व्यावसायिक उपयोग हो सकता है या नहीं; यह maintainer के उत्तर के बिना खुला है। व्यावसायिक उपयोग से पहले लेखक से संपर्क करें। इंस्टॉलेशन लाइसेंस नहीं है और व्यावसायिक अधिकारों की गारंटी नहीं देता।",
+        "تنبيه: هذا تنزيل لأرشيف Real-ESRGAN الرسمي، وهو غير مضمّن في التطبيق. لا توضح رخصتا BSD-3-Clause للكود وMIT للمحرك وحدهما حقوق الأوزان المدرّبة مسبقًا. يسأل الطلب الرسمي رقم 677 عمّا إذا كان يمكن استخدام أوزان RealESRGAN_x4plus (بما فيها ملفات NCNN المستخدمة هنا) والصور المعالجة تجاريًا؛ وما زال مفتوحًا بلا رد من المشرف. قبل الاستخدام التجاري، تواصل مع المؤلفين عبر زر الاتصال بالمؤلف. التثبيت ليس ترخيصًا ولا يضمن حقوق الاستخدام التجاري.",
+        "সতর্কতা: এটি Real-ESRGAN-এর অফিসিয়াল আর্কাইভ ডাউনলোড করে; অ্যাপে এটি অন্তর্ভুক্ত নয়। কোডের BSD-3-Clause এবং ইঞ্জিনের MIT লাইসেন্স প্রি-ট্রেইনড ওজনের অধিকার একা স্পষ্ট করে না। অফিসিয়াল #677 ইস্যুতে RealESRGAN_x4plus ওজন (এখানে ব্যবহৃত NCNN ফাইলসহ) এবং প্রক্রিয়াকৃত ছবি বাণিজ্যিকভাবে ব্যবহার করা যায় কি না জিজ্ঞাসা করা হয়েছে; রক্ষণাবেক্ষণকারীর উত্তর ছাড়া এটি খোলা রয়েছে। বাণিজ্যিক ব্যবহারের আগে লেখকের সঙ্গে যোগাযোগ করুন। ইনস্টলেশন লাইসেন্স নয় এবং বাণিজ্যিক অধিকারের নিশ্চয়তা দেয় না।",
+        "انتباہ: یہ سرکاری Real-ESRGAN آرکائیو ڈاؤن لوڈ کرتا ہے؛ یہ ایپ میں شامل نہیں۔ کوڈ کا BSD-3-Clause اور انجن کا MIT لائسنس پہلے سے تربیت یافتہ وزن کے حقوق خود واضح نہیں کرتے۔ سرکاری مسئلہ #677 پوچھتا ہے کہ RealESRGAN_x4plus وزن (یہاں استعمال ہونے والی NCNN فائلوں سمیت) اور پراسیس شدہ تصاویر تجارتی طور پر استعمال ہو سکتی ہیں یا نہیں؛ منتظم کے جواب کے بغیر یہ ابھی کھلا ہے۔ تجارتی استعمال سے پہلے مصنفین سے رابطہ کریں۔ انسٹالیشن لائسنس نہیں اور تجارتی حقوق کی ضمانت نہیں۔",
+    ),
+    "generation-flux2-klein-4b": (
+        "The file is pinned to the stated revision; size and SHA-256 are checked before installation. BFL's page states Apache-2.0 and commercial use for the 4B variant.",
+        "El archivo está fijado a la revisión indicada; se comprueban su tamaño y SHA-256 antes de instalarlo. La página de BFL indica Apache-2.0 y permite el uso comercial de la variante 4B.",
+        "Le fichier est fixé à la révision indiquée ; sa taille et son SHA-256 sont vérifiés avant l’installation. La page de BFL indique Apache-2.0 et autorise l’usage commercial de la variante 4B.",
+        "O arquivo está fixado na revisão indicada; tamanho e SHA-256 são verificados antes da instalação. A página da BFL informa Apache-2.0 e uso comercial para a variante 4B.",
+        "Berkas dipatok ke revisi yang ditentukan; ukuran dan SHA-256 diperiksa sebelum instalasi. Halaman BFL menyatakan Apache-2.0 dan penggunaan komersial untuk varian 4B.",
+        "文件固定到所标明的版本；安装前会检查大小和 SHA-256。BFL 页面声明 4B 版本采用 Apache-2.0 并可用于商业用途。", "फ़ाइल निर्दिष्ट संस्करण पर पिन है; इंस्टॉल करने से पहले आकार और SHA-256 जाँचे जाते हैं। BFL पृष्ठ 4B संस्करण के लिए Apache-2.0 और व्यावसायिक उपयोग बताता है।",
+        "الملف مثبت على المراجعة المحددة؛ ويُتحقق من الحجم وبصمة SHA-256 قبل التثبيت. تذكر صفحة BFL ترخيص Apache-2.0 والاستخدام التجاري للنسخة 4B.",
+        "ফাইলটি নির্দিষ্ট রিভিশনে স্থির; ইনস্টলের আগে আকার ও SHA-256 যাচাই করা হয়। BFL-এর পৃষ্ঠায় 4B সংস্করণের জন্য Apache-2.0 এবং বাণিজ্যিক ব্যবহারের কথা বলা হয়েছে।",
+        "فائل مقررہ ریویژن پر مقفل ہے؛ انسٹال کرنے سے پہلے سائز اور SHA-256 جانچے جاتے ہیں۔ BFL صفحہ 4B قسم کے لیے Apache-2.0 اور تجارتی استعمال بتاتا ہے۔",
+    ),
+    "generation-qwen3-4b": (
+        "The file is pinned to the stated revision and checked by SHA-256. The Comfy-Org repository states Apache-2.0; the original Qwen3 model is also Apache-2.0.",
+        "El archivo está fijado a la revisión indicada y se comprueba por SHA-256. El repositorio de Comfy-Org indica Apache-2.0; el modelo Qwen3 original también usa Apache-2.0.",
+        "Le fichier est fixé à la révision indiquée et vérifié par SHA-256. Le dépôt Comfy-Org indique Apache-2.0 ; le modèle Qwen3 d’origine est également sous Apache-2.0.",
+        "O arquivo está fixado na revisão indicada e é verificado por SHA-256. O repositório Comfy-Org informa Apache-2.0; o modelo Qwen3 original também usa Apache-2.0.",
+        "Berkas dipatok ke revisi yang ditentukan dan diperiksa dengan SHA-256. Repositori Comfy-Org menyatakan Apache-2.0; model Qwen3 asli juga menggunakan Apache-2.0.",
+        "文件固定到所标明的版本，并通过 SHA-256 校验。Comfy-Org 仓库声明 Apache-2.0；原始 Qwen3 模型也采用 Apache-2.0。", "फ़ाइल निर्दिष्ट संस्करण पर पिन है और SHA-256 से जाँची जाती है। Comfy-Org रिपॉज़िटरी Apache-2.0 बताती है; मूल Qwen3 मॉडल भी Apache-2.0 है।",
+        "الملف مثبت على المراجعة المحددة ويُتحقق منه ببصمة SHA-256. يذكر مستودع Comfy-Org ترخيص Apache-2.0؛ ونموذج Qwen3 الأصلي مرخص به أيضًا.",
+        "ফাইলটি নির্দিষ্ট রিভিশনে স্থির এবং SHA-256 দিয়ে যাচাই করা হয়। Comfy-Org রিপোজিটরিতে Apache-2.0 বলা হয়েছে; মূল Qwen3 মডেলও Apache-2.0।",
+        "فائل مقررہ ریویژن پر مقفل اور SHA-256 سے جانچی جاتی ہے۔ Comfy-Org ذخیرہ Apache-2.0 بتاتا ہے؛ اصل Qwen3 ماڈل بھی Apache-2.0 ہے۔",
+    ),
+    "generation-flux2-vae": (
+        "The file is pinned to the stated revision and checked by SHA-256. The Comfy-Org repository states Apache-2.0; BFL's page for the reference model also states Apache-2.0.",
+        "El archivo está fijado a la revisión indicada y se comprueba por SHA-256. El repositorio de Comfy-Org indica Apache-2.0; la página de BFL del modelo de referencia también indica Apache-2.0.",
+        "Le fichier est fixé à la révision indiquée et vérifié par SHA-256. Le dépôt Comfy-Org indique Apache-2.0 ; la page de BFL consacrée au modèle de référence indique également Apache-2.0.",
+        "O arquivo está fixado na revisão indicada e é verificado por SHA-256. O repositório Comfy-Org informa Apache-2.0; a página da BFL para o modelo de referência também informa Apache-2.0.",
+        "Berkas dipatok ke revisi yang ditentukan dan diperiksa dengan SHA-256. Repositori Comfy-Org menyatakan Apache-2.0; halaman BFL untuk model acuan juga menyatakan Apache-2.0.",
+        "文件固定到所标明的版本，并通过 SHA-256 校验。Comfy-Org 仓库声明 Apache-2.0；BFL 的参考模型页面也声明 Apache-2.0。", "फ़ाइल निर्दिष्ट संस्करण पर पिन है और SHA-256 से जाँची जाती है। Comfy-Org रिपॉज़िटरी Apache-2.0 बताती है; संदर्भ मॉडल का BFL पृष्ठ भी Apache-2.0 बताता है।",
+        "الملف مثبت على المراجعة المحددة ويُتحقق منه ببصمة SHA-256. يذكر مستودع Comfy-Org ترخيص Apache-2.0؛ كما تذكر صفحة BFL للنموذج المرجعي الترخيص نفسه.",
+        "ফাইলটি নির্দিষ্ট রিভিশনে স্থির এবং SHA-256 দিয়ে যাচাই করা হয়। Comfy-Org রিপোজিটরিতে Apache-2.0 বলা হয়েছে; রেফারেন্স মডেলের BFL পৃষ্ঠাতেও Apache-2.0 বলা হয়েছে।",
+        "فائل مقررہ ریویژن پر مقفل اور SHA-256 سے جانچی جاتی ہے۔ Comfy-Org ذخیرہ Apache-2.0 بتاتا ہے؛ حوالہ ماڈل کا BFL صفحہ بھی Apache-2.0 بتاتا ہے۔",
+    ),
+    "generation-sd15": (
+        "Before installing, read the CreativeML OpenRAIL-M: it permits commercial uses subject to its use restrictions and redistribution obligations. This component downloads only after confirmation and is checked by size and SHA-256.",
+        "Antes de instalar, lee la CreativeML OpenRAIL-M: permite usos comerciales sujetos a sus restricciones de uso y obligaciones de redistribución. Este componente solo se descarga tras confirmarlo y se comprueba por tamaño y SHA-256.",
+        "Avant l’installation, lisez la CreativeML OpenRAIL-M : elle autorise les usages commerciaux sous réserve de ses restrictions d’utilisation et obligations de redistribution. Ce composant n’est téléchargé qu’après confirmation et sa taille et son SHA-256 sont vérifiés.",
+        "Antes de instalar, leia a CreativeML OpenRAIL-M: ela permite usos comerciais sujeitos às restrições de uso e obrigações de redistribuição. Este componente só é baixado após confirmação e é verificado por tamanho e SHA-256.",
+        "Sebelum memasang, baca CreativeML OpenRAIL-M: lisensi ini mengizinkan penggunaan komersial dengan tunduk pada batasan penggunaan dan kewajiban redistribusi. Komponen hanya diunduh setelah konfirmasi serta diperiksa berdasarkan ukuran dan SHA-256.",
+        "安装前请阅读 CreativeML OpenRAIL-M：它允许商业用途，但须遵守使用限制和再分发义务。该组件仅在确认后下载，并检查大小和 SHA-256。", "इंस्टॉल करने से पहले CreativeML OpenRAIL-M पढ़ें: यह उपयोग प्रतिबंधों और पुनर्वितरण दायित्वों के अधीन व्यावसायिक उपयोग की अनुमति देता है। पुष्टि के बाद ही यह घटक डाउनलोड होता है और आकार व SHA-256 से जाँचा जाता है।",
+        "اقرأ CreativeML OpenRAIL-M قبل التثبيت؛ فهي تسمح بالاستخدام التجاري مع الالتزام بقيود الاستخدام ومتطلبات إعادة التوزيع. لا يُنزّل هذا المكوّن إلا بعد التأكيد، ويُتحقق من حجمه وبصمة SHA-256.",
+        "ইনস্টলের আগে CreativeML OpenRAIL-M পড়ুন: ব্যবহারের সীমা ও পুনর্বিতরণের শর্ত মেনে এটি বাণিজ্যিক ব্যবহার অনুমোদন করে। নিশ্চিত করার পরেই এই উপাদান ডাউনলোড হয় এবং আকার ও SHA-256 যাচাই করা হয়।",
+        "انسٹال کرنے سے پہلے CreativeML OpenRAIL-M پڑھیں: یہ استعمال کی پابندیوں اور دوبارہ تقسیم کی شرائط کے تابع تجارتی استعمال کی اجازت دیتی ہے۔ تصدیق کے بعد ہی یہ جزو ڈاؤن لوڈ ہوتا ہے اور سائز و SHA-256 جانچے جاتے ہیں۔",
+    ),
+    "generation-controlnet-canny": (
+        "Original Canny v1.1 checkpoint, compatible with Stable Diffusion 1.5. Read CreativeML OpenRAIL-M and its use limits before confirming. Size and SHA-256 are checked.",
+        "Checkpoint Canny v1.1 original, compatible con Stable Diffusion 1.5. Lee la CreativeML OpenRAIL-M y sus límites de uso antes de confirmar. Se comprueban el tamaño y SHA-256.",
+        "Checkpoint Canny v1.1 d’origine, compatible avec Stable Diffusion 1.5. Lisez la CreativeML OpenRAIL-M et ses limites d’utilisation avant de confirmer. La taille et le SHA-256 sont vérifiés.",
+        "Checkpoint Canny v1.1 original, compatível com Stable Diffusion 1.5. Leia a CreativeML OpenRAIL-M e seus limites de uso antes de confirmar. Tamanho e SHA-256 são verificados.",
+        "Checkpoint Canny v1.1 asli, kompatibel dengan Stable Diffusion 1.5. Baca CreativeML OpenRAIL-M dan batas penggunaannya sebelum mengonfirmasi. Ukuran dan SHA-256 diperiksa.",
+        "原版 Canny v1.1 检查点，兼容 Stable Diffusion 1.5。确认前请阅读 CreativeML OpenRAIL-M 及其使用限制。系统会检查大小和 SHA-256。", "मूल Canny v1.1 चेकपॉइंट, Stable Diffusion 1.5 के अनुकूल। पुष्टि से पहले CreativeML OpenRAIL-M और उसकी उपयोग सीमाएँ पढ़ें। आकार और SHA-256 जाँचे जाते हैं।",
+        "نقطة تحقق Canny v1.1 الأصلية، متوافقة مع Stable Diffusion 1.5. اقرأ CreativeML OpenRAIL-M وقيود استخدامها قبل التأكيد. يُتحقق من الحجم وبصمة SHA-256.",
+        "আসল Canny v1.1 চেকপয়েন্ট, Stable Diffusion 1.5-এর সঙ্গে সামঞ্জস্যপূর্ণ। নিশ্চিত করার আগে CreativeML OpenRAIL-M ও ব্যবহারের সীমা পড়ুন। আকার ও SHA-256 যাচাই করা হয়।",
+        "اصل Canny v1.1 چیک پوائنٹ، Stable Diffusion 1.5 کے ساتھ مطابقت رکھتا ہے۔ تصدیق سے پہلے CreativeML OpenRAIL-M اور اس کی استعمال کی حدود پڑھیں۔ سائز اور SHA-256 جانچے جاتے ہیں۔",
+    ),
+    "generation-lcm-lora-sd15": (
+        "Adapter for Stable Diffusion v1.5; the official page lists the model license as OpenRAIL++. Installation checks SHA-256 and limits an unsized download to 1 GiB.",
+        "Adaptador para Stable Diffusion v1.5; la página oficial indica OpenRAIL++ como licencia del modelo. La instalación comprueba SHA-256 y limita a 1 GiB las descargas sin tamaño declarado.",
+        "Adaptateur pour Stable Diffusion v1.5 ; la page officielle indique OpenRAIL++ comme licence du modèle. L’installation vérifie le SHA-256 et limite à 1 Gio les téléchargements sans taille annoncée.",
+        "Adaptador para Stable Diffusion v1.5; a página oficial indica OpenRAIL++ como licença do modelo. A instalação verifica SHA-256 e limita a 1 GiB downloads sem tamanho informado.",
+        "Adaptor untuk Stable Diffusion v1.5; halaman resmi mencantumkan OpenRAIL++ sebagai lisensi model. Instalasi memeriksa SHA-256 dan membatasi unduhan tanpa ukuran menjadi 1 GiB.",
+        "适用于 Stable Diffusion v1.5 的适配器；官方页面将模型许可证标为 OpenRAIL++。安装时会校验 SHA-256，并将未声明大小的下载限制为 1 GiB。", "Stable Diffusion v1.5 का एडाप्टर; आधिकारिक पृष्ठ मॉडल लाइसेंस को OpenRAIL++ बताता है। इंस्टॉल SHA-256 जाँचता है और बिना आकार बताए गए डाउनलोड को 1 GiB तक सीमित करता है।",
+        "محوّل لـ Stable Diffusion v1.5؛ تذكر الصفحة الرسمية أن ترخيص النموذج هو OpenRAIL++. يتحقق التثبيت من SHA-256 ويحد التنزيل غير محدد الحجم إلى 1 GiB.",
+        "Stable Diffusion v1.5-এর অ্যাডাপ্টার; অফিসিয়াল পৃষ্ঠায় মডেলের লাইসেন্স OpenRAIL++ বলা হয়েছে। ইনস্টলেশনে SHA-256 যাচাই হয় এবং আকার-অনির্দিষ্ট ডাউনলোড ১ GiB-এ সীমিত থাকে।",
+        "Stable Diffusion v1.5 کے لیے اڈاپٹر؛ سرکاری صفحہ ماڈل کا لائسنس OpenRAIL++ بتاتا ہے۔ انسٹالیشن SHA-256 جانچتی ہے اور غیر متعین سائز کے ڈاؤن لوڈ کو 1 GiB تک محدود کرتی ہے۔",
+    ),
+    "generation-engine-vulkan": (
+        "Windows x64 Vulkan archive pinned to release master-1171-f93d45b and checked by SHA-256. The upstream build includes notices for stable-diffusion.cpp, ggml, libwebm, and libwebp; a Vulkan driver must already be installed on the PC.",
+        "Archivo Vulkan para Windows x64 fijado a la versión master-1171-f93d45b y comprobado por SHA-256. La compilación upstream incluye avisos de stable-diffusion.cpp, ggml, libwebm y libwebp; el PC debe tener ya un controlador Vulkan.",
+        "Archive Vulkan Windows x64 fixé à la version master-1171-f93d45b et vérifié par SHA-256. La compilation amont inclut les avis de stable-diffusion.cpp, ggml, libwebm et libwebp ; un pilote Vulkan doit déjà être installé sur le PC.",
+        "Arquivo Vulkan para Windows x64 fixado na release master-1171-f93d45b e verificado por SHA-256. A build upstream inclui avisos de stable-diffusion.cpp, ggml, libwebm e libwebp; o PC já precisa ter um driver Vulkan.",
+        "Arsip Vulkan Windows x64 dipatok ke rilis master-1171-f93d45b dan diperiksa dengan SHA-256. Build upstream menyertakan pemberitahuan stable-diffusion.cpp, ggml, libwebm, dan libwebp; PC harus sudah memiliki driver Vulkan.",
+        "Windows x64 Vulkan 压缩包固定到 master-1171-f93d45b 发布版，并通过 SHA-256 校验。上游构建包含 stable-diffusion.cpp、ggml、libwebm 和 libwebp 的声明；电脑必须已安装 Vulkan 驱动。", "Windows x64 Vulkan संग्रह master-1171-f93d45b रिलीज़ पर पिन और SHA-256 से जाँचा जाता है। upstream build में stable-diffusion.cpp, ggml, libwebm और libwebp के नोटिस हैं; PC पर Vulkan ड्राइवर पहले से होना चाहिए।",
+        "أرشيف Vulkan لـ Windows x64 مثبت على الإصدار master-1171-f93d45b ويُتحقق منه ببصمة SHA-256. يتضمن البناء upstream إشعارات stable-diffusion.cpp وggml وlibwebm وlibwebp؛ ويجب أن يكون برنامج تشغيل Vulkan مثبتًا مسبقًا على الحاسوب.",
+        "Windows x64 Vulkan আর্কাইভ master-1171-f93d45b রিলিজে স্থির এবং SHA-256 দিয়ে যাচাই করা হয়। upstream build-এ stable-diffusion.cpp, ggml, libwebm ও libwebp-এর নোটিস আছে; PC-তে আগে থেকেই Vulkan ড্রাইভার থাকতে হবে।",
+        "Windows x64 Vulkan آرکائیو master-1171-f93d45b ریلیز پر مقفل اور SHA-256 سے جانچا جاتا ہے۔ upstream build میں stable-diffusion.cpp، ggml، libwebm اور libwebp کے نوٹس شامل ہیں؛ PC پر Vulkan ڈرائیور پہلے سے نصب ہونا چاہیے۔",
+    ),
+    "ffmpeg-lgpl": (
+        "The archive is pinned and checked by SHA-256. The LGPL variant omits GPL-only libraries; the binary is not included in the repository or installer and is downloaded only on request. FFmpeg remains an external component with its own license.",
+        "El archivo está fijado y se comprueba por SHA-256. La variante LGPL omite las bibliotecas exclusivas de GPL; el binario no se incluye en el repositorio ni en el instalador y solo se descarga a petición. FFmpeg sigue siendo un componente externo con licencia propia.",
+        "L’archive est fixée et vérifiée par SHA-256. La variante LGPL omet les bibliothèques réservées à la GPL ; le binaire n’est inclus ni dans le dépôt ni dans l’installeur et n’est téléchargé qu’à la demande. FFmpeg reste un composant externe soumis à sa propre licence.",
+        "O arquivo está fixado e é verificado por SHA-256. A variante LGPL omite bibliotecas exclusivas da GPL; o binário não vem no repositório nem no instalador e só é baixado quando solicitado. O FFmpeg continua sendo um componente externo com licença própria.",
+        "Arsip dipatok dan diperiksa dengan SHA-256. Varian LGPL tidak menyertakan pustaka khusus GPL; binari tidak disertakan dalam repositori atau installer dan hanya diunduh jika diminta. FFmpeg tetap merupakan komponen eksternal dengan lisensinya sendiri.",
+        "压缩包固定版本并通过 SHA-256 校验。LGPL 版本不含仅限 GPL 的库；二进制文件不放入仓库或安装程序，只按需下载。FFmpeg 仍是具有自身许可证的外部组件。", "संग्रह पिन किया गया है और SHA-256 से जाँचा जाता है। LGPL संस्करण केवल-GPL लाइब्रेरी छोड़ता है; बाइनरी रिपॉज़िटरी या इंस्टॉलर में नहीं है और केवल अनुरोध पर डाउनलोड होती है। FFmpeg अपने लाइसेंस वाला बाहरी घटक है।",
+        "الأرشيف مثبت ويُتحقق منه ببصمة SHA-256. لا تتضمن نسخة LGPL المكتبات المقتصرة على GPL؛ ولا يُضمّن الملف التنفيذي في المستودع أو المثبّت، بل يُنزّل عند الطلب فقط. يظل FFmpeg مكوّنًا خارجيًا بترخيصه الخاص.",
+        "আর্কাইভটি স্থির এবং SHA-256 দিয়ে যাচাই করা হয়। LGPL সংস্করণে শুধু-GPL লাইব্রেরি নেই; বাইনারি রিপোজিটরি বা ইনস্টলারে থাকে না, কেবল অনুরোধে ডাউনলোড হয়। FFmpeg নিজস্ব লাইসেন্সসহ বহিরাগত উপাদান।",
+        "آرکائیو مقفل ہے اور SHA-256 سے جانچا جاتا ہے۔ LGPL قسم میں صرف-GPL لائبریریاں شامل نہیں؛ بائنری ذخیرے یا انسٹالر میں نہیں ہوتی اور صرف درخواست پر ڈاؤن لوڈ ہوتی ہے۔ FFmpeg اپنے لائسنس والا بیرونی جزو ہے۔",
+    ),
+}
+
+for _component_id, _translations in _COMPONENT_USE_NOTE_TRANSLATIONS.items():
+    _source_note = _EXTERNAL_COMPONENTS[_component_id].use_note
+    if len(_translations) != len(_LOCALE_ORDER):
+        raise ValueError(f"Bad component-note localization row: {_component_id}")
+    for _locale, _translated in zip(_LOCALE_ORDER, _translations):
+        _CORE.setdefault(_locale, {})[_source_note] = _translated
+
 # Labels assembled in auxiliary panels, docking menus, canvas overlays and
 # model descriptions. Keep these exact sources in one catalog so the Tk
 # wrapper can also refresh them after an in-app language change.
 _MORE_UI_TRANSLATIONS = {
+    "Trascina per spostare il bordo della selezione; i pixel dell’immagine restano fermi.": (
+        "Drag to move the selection border; image pixels stay in place.",
+        "Arrastra para mover el borde de la selección; los píxeles de la imagen permanecen en su sitio.",
+        "Faites glisser pour déplacer le contour de la sélection ; les pixels de l’image restent en place.",
+        "Arraste para mover o contorno da seleção; os pixels da imagem permanecem no lugar.",
+        "Seret untuk memindahkan batas seleksi; piksel gambar tetap di tempat.",
+        "拖动以移动选区边界；图像像素保持原位。",
+        "चयन की सीमा खिसकाने के लिए खींचें; छवि के पिक्सेल अपनी जगह रहेंगे।",
+        "اسحب لتحريك حد التحديد؛ ستبقى بكسلات الصورة في مكانها.",
+        "নির্বাচনের সীমানা সরাতে টানুন; ছবির পিক্সেল একই জায়গায় থাকবে।",
+        "انتخاب کی حد کو منتقل کرنے کے لیے کھینچیں؛ تصویر کے پکسل اپنی جگہ رہیں گے۔"),
     "Palette colori  ▸": ("Color Palette  ▸", "Paleta de colores  ▸", "Palette de couleurs  ▸", "Paleta de cores  ▸", "Palet Warna  ▸", "调色板  ▸", "रंग पट्टिका  ▸", "لوحة الألوان  ▸", "রঙের প্যালেট  ▸", "رنگوں کی تختی  ▸"),
     "Calamita ON": ("Snap ON", "Ajuste activado", "Accrochage activé", "Encaixe ativado", "Jepret AKTIF", "吸附开启", "स्नैप चालू", "الالتقاط مُفعّل", "স্ন্যাপ চালু", "اسنیپ آن"),
     "Risultato non disponibile": ("Result unavailable", "Resultado no disponible", "Résultat indisponible", "Resultado indisponível", "Hasil tidak tersedia", "结果不可用", "परिणाम उपलब्ध नहीं", "النتيجة غير متاحة", "ফলাফল উপলভ্য নয়", "نتیجہ دستیاب نہیں"),
@@ -792,6 +1483,64 @@ _WINDOW_PREVIEW_TITLES = {
 for _locale, _translated in _WINDOW_PREVIEW_TITLES.items():
     _DYNAMIC_CATALOG.setdefault(_locale, {})["FINESTRA · {0}"] = _translated
 
+_DYNAMIC_LABEL_TRANSLATIONS = {
+    "{0} · Trascina per riordinare": (
+        "{0} · Drag to reorder", "{0} · Arrastra para reordenar", "{0} · Faites glisser pour réorganiser",
+        "{0} · Arraste para reordenar", "{0} · Seret untuk mengurutkan", "{0} · 拖动以重新排序",
+        "{0} · क्रम बदलने के लिए खींचें", "{0} · اسحب لإعادة الترتيب", "{0} · টেনে ক্রম বদলান", "{0} · ترتیب کے لیے کھینچیں"),
+    "{0}  ·  data non disponibile": (
+        "{0}  ·  date unavailable", "{0}  ·  fecha no disponible", "{0}  ·  date indisponible",
+        "{0}  ·  data indisponível", "{0}  ·  tanggal tidak tersedia", "{0}  ·  日期不可用",
+        "{0}  ·  तारीख उपलब्ध नहीं", "{0}  ·  التاريخ غير متاح", "{0}  ·  তারিখ পাওয়া যায়নি",
+        "{0}  ·  تاریخ دستیاب نہیں"),
+    "Colore di primo piano campionato: {0}": (
+        "Foreground color sampled: {0}", "Color frontal muestreado: {0}", "Couleur de premier plan échantillonnée : {0}",
+        "Cor do primeiro plano amostrada: {0}", "Warna latar depan diambil: {0}", "已取样前景色：{0}",
+        "अग्रभूमि रंग का नमूना लिया गया: {0}", "تم أخذ عينة من لون المقدمة: {0}",
+        "অগ্রভাগের রঙের নমুনা নেওয়া হয়েছে: {0}", "پیش منظر کے رنگ کا نمونہ لیا گیا: {0}"),
+    "Colore di sfondo campionato: {0}": (
+        "Background color sampled: {0}", "Color de fondo muestreado: {0}", "Couleur d’arrière-plan échantillonnée : {0}",
+        "Cor do fundo amostrada: {0}", "Warna latar belakang diambil: {0}", "已取样背景色：{0}",
+        "पृष्ठभूमि रंग का नमूना लिया गया: {0}", "تم أخذ عينة من لون الخلفية: {0}",
+        "পটভূমির রঙের নমুনা নেওয়া হয়েছে: {0}", "پس منظر کے رنگ کا نمونہ لیا گیا: {0}"),
+    "Frame {0}": (
+        "Frame {0}", "Fotograma {0}", "Image {0}", "Quadro {0}", "Frame {0}", "帧 {0}",
+        "फ़्रेम {0}", "الإطار {0}", "ফ্রেম {0}", "فریم {0}"),
+    "Frame {0}/{1} • elaborato": (
+        "Frame {0}/{1} • processed", "Fotograma {0}/{1} • procesado", "Image {0}/{1} • traitée",
+        "Quadro {0}/{1} • processado", "Frame {0}/{1} • diproses", "帧 {0}/{1} • 已处理",
+        "फ़्रेम {0}/{1} • संसाधित", "الإطار {0}/{1} • تمت معالجته", "ফ্রেম {0}/{1} • প্রক্রিয়াজাত",
+        "فریم {0}/{1} • پراسیس شدہ"),
+    "Frame {0}/{1} • originale": (
+        "Frame {0}/{1} • original", "Fotograma {0}/{1} • original", "Image {0}/{1} • originale",
+        "Quadro {0}/{1} • original", "Frame {0}/{1} • asli", "帧 {0}/{1} • 原始",
+        "फ़्रेम {0}/{1} • मूल", "الإطار {0}/{1} • أصلي", "ফ্রেম {0}/{1} • মূল",
+        "فریم {0}/{1} • اصل"),
+    "Frame {0}: elaborazione interrotta.": (
+        "Frame {0}: processing stopped.", "Fotograma {0}: procesamiento interrumpido.",
+        "Image {0} : traitement interrompu.", "Quadro {0}: processamento interrompido.",
+        "Frame {0}: pemrosesan dihentikan.", "帧 {0}：处理已中断。", "फ़्रेम {0}: संसाधन रोक दिया गया।",
+        "الإطار {0}: توقفت المعالجة.", "ফ্রেম {0}: প্রক্রিয়াকরণ থেমে গেছে।", "فریم {0}: پراسیسنگ رک گئی۔"),
+    "Automazione completata solo sul frame {0}.": (
+        "Automation completed on frame {0} only.", "Automatización completada solo en el fotograma {0}.",
+        "Automatisation terminée uniquement sur l’image {0}.", "Automação concluída somente no quadro {0}.",
+        "Otomatisasi hanya selesai pada frame {0}.", "仅完成了帧 {0} 的自动处理。", "स्वचालन केवल फ़्रेम {0} पर पूरा हुआ।",
+        "اكتملت الأتمتة على الإطار {0} فقط.", "শুধু ফ্রেম {0}-এ স্বয়ংক্রিয় কাজ শেষ হয়েছে।",
+        "خودکاری صرف فریم {0} پر مکمل ہوئی۔"),
+}
+for _template, _translations in _DYNAMIC_LABEL_TRANSLATIONS.items():
+    if len(_translations) != len(_LOCALE_ORDER):
+        raise ValueError(f"Bad dynamic localization row: {_template}")
+    for _locale, _translated in zip(_LOCALE_ORDER, _translations):
+        _DYNAMIC_CATALOG.setdefault(_locale, {})[_template] = _translated
+
+# The weighted-selection legend has a numeric interval plus a known palette
+# name. Keep the range and localize only the source color word.
+for _color_name in ("Giallo", "Verde", "Rosso", "Blu", "Arancione", "Viola", "Rosa", "Celeste", "Marrone", "Grigio"):
+    _source_template = f"{{0}}–{{1}}% {_color_name}"
+    for _locale, _translated_color in zip(_LOCALE_ORDER, _PAINT_COLOR_TRANSLATIONS[_color_name]):
+        _DYNAMIC_CATALOG.setdefault(_locale, {})[_source_template] = f"{{0}}–{{1}}% {_translated_color}"
+
 _UNDO_LABELS = {
     "en": "Undo", "es": "Deshacer", "fr": "Annuler", "pt-BR": "Desfazer",
     "id": "Urungkan", "zh-CN": "撤销", "hi": "पूर्ववत करें", "ar": "تراجع",
@@ -801,7 +1550,7 @@ for _locale, _label in _UNDO_LABELS.items():
     _CORE.setdefault(_locale, {})["__undo_action__"] = _label
 
 _DYNAMIC_PATTERNS: list[tuple[str, re.Pattern[str]]] = []
-for _template in _DYNAMIC_CATALOG.get("en", {}):
+for _template in sorted(_DYNAMIC_CATALOG.get("en", {}), key=len, reverse=True):
     _parts = re.split(r"(\{\d+\})", _template)
     _regex_parts = []
     for _part in _parts:
@@ -1005,16 +1754,36 @@ def tr(value: Any) -> Any:
     translated = _CORE.get(_language, {}).get(value)
     if translated is not None:
         return translated
+    swatch = re.fullmatch(r"(.+?) · (#[0-9A-Fa-f]{6})", value)
+    if swatch and swatch.group(1) in _PAINT_COLOR_TRANSLATIONS:
+        return f"{tr(swatch.group(1))} · {swatch.group(2)}"
     locale_catalog = _DYNAMIC_CATALOG.get(_language, {})
     for template, pattern in _DYNAMIC_PATTERNS:
         match = pattern.fullmatch(value)
         translated_template = locale_catalog.get(template)
         if match and translated_template:
             try:
-                return translated_template.format(*match.groups())
+                values = list(match.groups())
+                if template == "FINESTRA · {0}":
+                    values[0] = tr(values[0]).upper()
+                elif template == "{0} · Trascina per riordinare":
+                    values[0] = tr(values[0])
+                return translated_template.format(*values)
             except (IndexError, KeyError, ValueError):
                 return translated_template
     return value
+
+
+def panel_tab_context_menu_labels(
+    target_group: str, *, include_before: bool = True, include_after: bool = True
+) -> tuple[str, ...]:
+    """Return the visible labels for a panel-tab context menu in the active locale."""
+    source_labels = ["Chiudi", "Stacca pannello", f"Sposta nel gruppo {target_group}"]
+    if include_before:
+        source_labels.append("Sposta scheda prima")
+    if include_after:
+        source_labels.append("Sposta scheda dopo")
+    return tuple(tr(label) for label in source_labels)
 
 
 def current_language() -> str:
@@ -1042,6 +1811,16 @@ def _widget_exists(widget: Any) -> bool:
         return bool(widget.winfo_exists())
     except Exception:
         return False
+
+
+def set_window_title(window: Any, source_title: str) -> None:
+    """Set and track the title of a Tk window, including wm-managed Frames."""
+    _window_titles[window] = source_title
+    title_method = getattr(window, "title", None)
+    if callable(title_method):
+        title_method(source_title)
+        return
+    window.tk.call("wm", "title", window._w, tr(source_title))
 
 
 def register_localized_refresher(widget: Any, callback: Any) -> None:
@@ -1172,7 +1951,8 @@ def install_tk(language: str = DEFAULT_LANGUAGE) -> None:
                     )
                 options["text"] = tr(_widget_labels.get(self, text))
                 if is_rtl():
-                    options.setdefault("anchor", "e")
+                    if "anchor" in self.keys():
+                        options.setdefault("anchor", "e")
                     if isinstance(self, (tk.Label, tk.Button, tk.Checkbutton, tk.Radiobutton,
                                          ttk.Label, ttk.LabelFrame)):
                         options.setdefault("justify", "right")
@@ -1329,7 +2109,11 @@ def set_language(code: str, root: Any = None) -> str:
     for window, source in list(_window_titles.items()):
         if _widget_exists(window):
             try:
-                window.title(source)
+                title_method = getattr(window, "title", None)
+                if callable(title_method):
+                    title_method(source)
+                else:
+                    window.tk.call("wm", "title", window._w, tr(source))
             except Exception:
                 _window_titles.pop(window, None)
         else:
