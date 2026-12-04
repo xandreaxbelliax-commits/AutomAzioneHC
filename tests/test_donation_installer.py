@@ -85,8 +85,8 @@ class InstallerDonationPromptTests(unittest.TestCase):
         localized_strings = (ROOT / "packaging" / "installer-localization.nsh").read_text(encoding="utf-8")
         self.assertIn('!insertmacro MUI_LANGUAGEEX "${__FILEDIR__}\\languages" "Bengali"', script)
         self.assertIn('!insertmacro MUI_LANGUAGEEX "${__FILEDIR__}\\languages" "Urdu"', script)
-        self.assertIn('StrCpy $LANGUAGE ${LANG_Bengali}', script)
-        self.assertIn('StrCpy $LANGUAGE ${LANG_Urdu}', script)
+        self.assertIn('StrCmp $LANGUAGE ${LANG_Bengali} map_app_language_bn', script)
+        self.assertIn('StrCmp $LANGUAGE ${LANG_Urdu} map_app_language_ur', script)
         for language in ("Bengali", "Urdu"):
             language_file = ROOT / "packaging" / "languages" / f"{language}.nlf"
             mui_file = ROOT / "packaging" / "languages" / f"{language}.nsh"
@@ -105,9 +105,38 @@ class InstallerDonationPromptTests(unittest.TestCase):
         self.assertIn("# Language ID\n2117", (ROOT / "packaging" / "languages" / "Bengali.nlf").read_text(encoding="utf-8"))
         self.assertIn("# Language ID\n1056", (ROOT / "packaging" / "languages" / "Urdu.nlf").read_text(encoding="utf-8"))
         self.assertIn("# RTL - anything else than RTL means LTR\nRTL", (ROOT / "packaging" / "languages" / "Urdu.nlf").read_text(encoding="utf-8"))
-        for string_name in ("APP_LANG_PAGE_PROMPT", "DONATION_HEADING", "DONATION_BODY", "DONATION_FOOTER", "DESKTOP_SHORTCUT_LABEL"):
+        for string_name in ("DONATION_HEADING", "DONATION_BODY", "DONATION_FOOTER", "DESKTOP_SHORTCUT_LABEL"):
             self.assertIn(f"{string_name} ${{LANG_Bengali}}", localized_strings)
             self.assertIn(f"{string_name} ${{LANG_Urdu}}", localized_strings)
+
+    def test_installer_selects_language_before_creating_the_wizard_and_maps_all_codes(self):
+        script = (ROOT / "packaging" / "AutomAzioneHC.nsi").read_text(encoding="utf-8")
+        on_init = script.split("Function .onInit", 1)[1].split("FunctionEnd", 1)[0]
+        mapping = script.split("Function MapInstallerLanguageToAppCode", 1)[1].split("FunctionEnd", 1)[0]
+        expected = (
+            ("it", "LANG_Italian"),
+            ("en", "LANG_English"),
+            ("zh-CN", "LANG_SimpChinese"),
+            ("hi", "LANG_Hindi"),
+            ("es", "LANG_Spanish"),
+            ("ar", "LANG_Arabic"),
+            ("fr", "LANG_French"),
+            ("bn", "LANG_Bengali"),
+            ("pt-BR", "LANG_PortugueseBR"),
+            ("id", "LANG_Indonesian"),
+            ("ur", "LANG_Urdu"),
+        )
+
+        self.assertIn("!insertmacro MUI_LANGDLL_DISPLAY", on_init)
+        self.assertIn("!define MUI_LANGDLL_ALLLANGUAGES", script)
+        self.assertIn("!define MUI_LANGDLL_ALWAYSSHOW", script)
+        self.assertIn("Call MapInstallerLanguageToAppCode", on_init)
+        self.assertNotIn("Page custom AppLanguagePageShow", script)
+        for code, nsis_language in expected:
+            self.assertIn(f"StrCmp $LANGUAGE ${{{nsis_language}}} map_app_language_", mapping)
+            self.assertIn(f'StrCpy $AppLanguageCode "{code}"', mapping)
+
+        self.assertIn('FileOpen $0 "$LOCALAPPDATA\\AutomAzioneHC\\config\\language.json" "w"', script)
 
 
 if __name__ == "__main__":

@@ -35,6 +35,13 @@ ShowInstDetails show
 ShowUnInstDetails show
 
 !define MUI_ABORTWARNING
+!define MUI_LANGDLL_WINDOWTITLE "AutomAzioneHC - Lingua / Language"
+!define MUI_LANGDLL_INFO "Scegli la lingua dell'installer e dell'applicazione / Choose installer and application language."
+!define MUI_LANGDLL_REGISTRY_ROOT HKCU
+!define MUI_LANGDLL_REGISTRY_KEY "Software\AutomAzioneHC\Install"
+!define MUI_LANGDLL_REGISTRY_VALUENAME "Language"
+!define MUI_LANGDLL_ALLLANGUAGES
+!define MUI_LANGDLL_ALWAYSSHOW
 !define MUI_ICON "${STAGE_DIR}\_internal\assets\automazionehc.ico"
 !define MUI_UNICON "${STAGE_DIR}\_internal\assets\automazionehc.ico"
 !define MUI_FINISHPAGE_RUN "$INSTDIR\AutomAzioneHC.exe"
@@ -51,10 +58,8 @@ Var DonationBodyFont
 Var DonationLinkFont
 Var DonationFooter
 Var DonationFooterText
-Var AppLanguageCombo
 Var AppLanguageCode
 Var DesktopShortcutLabelText
-Page custom AppLanguagePageShow AppLanguagePageLeave
 Page custom DonationPageShow DonationPageLeave
 !define MUI_PAGE_HEADER_TEXT "GPL-3.0-or-later"
 !insertmacro MUI_PAGE_LICENSE "${STAGE_DIR}\_internal\LICENSE"
@@ -80,94 +85,62 @@ Page custom DonationPageShow DonationPageLeave
 !include "installer-localization.nsh"
 
 Function .onInit
+  !insertmacro MUI_LANGDLL_DISPLAY
   StrCpy $AppLanguageCode "it"
-  StrCpy $LANGUAGE ${LANG_Italian}
+  Call MapInstallerLanguageToAppCode
   InitPluginsDir
   File /oname=$PLUGINSDIR\paypal-support-qr.bmp "${QR_IMAGE}"
   File /oname=$PLUGINSDIR\vc_redist.x64.exe "${VC_REDIST_FILE}"
   File /oname=$PLUGINSDIR\RegistrationHelper.exe "${STAGE_DIR}\_internal\shell_preview\RegistrationHelper.exe"
 FunctionEnd
 
-Function AppLanguagePageShow
-  nsDialogs::Create 1018
-  Pop $0
-  ${If} $0 == error
-    Abort
-  ${EndIf}
-  ${NSD_CreateLabel} 8u 8u 299u 20u "$(APP_LANG_PAGE_PROMPT)"
-  Pop $1
-  ${NSD_CreateDropList} 8u 33u 180u 122u ""
-  Pop $AppLanguageCombo
-  ${NSD_CB_AddString} $AppLanguageCombo "Italiano"
-  ${NSD_CB_AddString} $AppLanguageCombo "English"
-  ${NSD_CB_AddString} $AppLanguageCombo "简体中文"
-  ${NSD_CB_AddString} $AppLanguageCombo "हिन्दी"
-  ${NSD_CB_AddString} $AppLanguageCombo "Español"
-  ${NSD_CB_AddString} $AppLanguageCombo "العربية"
-  ${NSD_CB_AddString} $AppLanguageCombo "Français"
-  ${NSD_CB_AddString} $AppLanguageCombo "বাংলা"
-  ${NSD_CB_AddString} $AppLanguageCombo "Português (Brasil)"
-  ${NSD_CB_AddString} $AppLanguageCombo "Bahasa Indonesia"
-  ${NSD_CB_AddString} $AppLanguageCombo "اردو"
-  ${NSD_CB_SelectStringExact} $AppLanguageCombo "Italiano"
-  nsDialogs::Show
-FunctionEnd
-
-Function AppLanguagePageLeave
-  ${NSD_GetText} $AppLanguageCombo $0
-  StrCmp $0 "English" app_language_en
-  StrCmp $0 "简体中文" app_language_zh
-  StrCmp $0 "हिन्दी" app_language_hi
-  StrCmp $0 "Español" app_language_es
-  StrCmp $0 "العربية" app_language_ar
-  StrCmp $0 "Français" app_language_fr
-  StrCmp $0 "বাংলা" app_language_bn
-  StrCmp $0 "Português (Brasil)" app_language_pt
-  StrCmp $0 "Bahasa Indonesia" app_language_id
-  StrCmp $0 "اردو" app_language_ur
+Function MapInstallerLanguageToAppCode
+  StrCmp $LANGUAGE ${LANG_Italian} map_app_language_it
+  StrCmp $LANGUAGE ${LANG_English} map_app_language_en
+  StrCmp $LANGUAGE ${LANG_SimpChinese} map_app_language_zh
+  StrCmp $LANGUAGE ${LANG_Hindi} map_app_language_hi
+  StrCmp $LANGUAGE ${LANG_Spanish} map_app_language_es
+  StrCmp $LANGUAGE ${LANG_Arabic} map_app_language_ar
+  StrCmp $LANGUAGE ${LANG_French} map_app_language_fr
+  StrCmp $LANGUAGE ${LANG_Bengali} map_app_language_bn
+  StrCmp $LANGUAGE ${LANG_PortugueseBR} map_app_language_pt
+  StrCmp $LANGUAGE ${LANG_Indonesian} map_app_language_id
+  StrCmp $LANGUAGE ${LANG_Urdu} map_app_language_ur
   StrCpy $AppLanguageCode "it"
-  StrCpy $LANGUAGE ${LANG_Italian}
-  Goto app_language_done
-app_language_en:
+  Goto map_app_language_done
+map_app_language_it:
+  StrCpy $AppLanguageCode "it"
+  Goto map_app_language_done
+map_app_language_en:
   StrCpy $AppLanguageCode "en"
-  StrCpy $LANGUAGE ${LANG_English}
-  Goto app_language_done
-app_language_zh:
+  Goto map_app_language_done
+map_app_language_zh:
   StrCpy $AppLanguageCode "zh-CN"
-  StrCpy $LANGUAGE ${LANG_SimpChinese}
-  Goto app_language_done
-app_language_hi:
+  Goto map_app_language_done
+map_app_language_hi:
   StrCpy $AppLanguageCode "hi"
-  StrCpy $LANGUAGE ${LANG_Hindi}
-  Goto app_language_done
-app_language_es:
+  Goto map_app_language_done
+map_app_language_es:
   StrCpy $AppLanguageCode "es"
-  StrCpy $LANGUAGE ${LANG_Spanish}
-  Goto app_language_done
-app_language_ar:
+  Goto map_app_language_done
+map_app_language_ar:
   StrCpy $AppLanguageCode "ar"
-  StrCpy $LANGUAGE ${LANG_Arabic}
-  Goto app_language_done
-app_language_fr:
+  Goto map_app_language_done
+map_app_language_fr:
   StrCpy $AppLanguageCode "fr"
-  StrCpy $LANGUAGE ${LANG_French}
-  Goto app_language_done
-app_language_bn:
+  Goto map_app_language_done
+map_app_language_bn:
   StrCpy $AppLanguageCode "bn"
-  StrCpy $LANGUAGE ${LANG_Bengali}
-  Goto app_language_done
-app_language_pt:
+  Goto map_app_language_done
+map_app_language_pt:
   StrCpy $AppLanguageCode "pt-BR"
-  StrCpy $LANGUAGE ${LANG_PortugueseBR}
-  Goto app_language_done
-app_language_id:
+  Goto map_app_language_done
+map_app_language_id:
   StrCpy $AppLanguageCode "id"
-  StrCpy $LANGUAGE ${LANG_Indonesian}
-  Goto app_language_done
-app_language_ur:
+  Goto map_app_language_done
+map_app_language_ur:
   StrCpy $AppLanguageCode "ur"
-  StrCpy $LANGUAGE ${LANG_Urdu}
-app_language_done:
+map_app_language_done:
 FunctionEnd
 
 Function DonationPageShow
@@ -295,11 +268,9 @@ Section "AutomAzioneHC"
   File /r "${STAGE_DIR}\*"
 
   CreateDirectory "$LOCALAPPDATA\AutomAzioneHC\config"
-  IfFileExists "$LOCALAPPDATA\AutomAzioneHC\config\language.json" app_language_preference_exists
   FileOpen $0 "$LOCALAPPDATA\AutomAzioneHC\config\language.json" "w"
   FileWrite $0 `{"language":"$AppLanguageCode"}`
   FileClose $0
-app_language_preference_exists:
 
   ExecWait '"$INSTDIR\_internal\shell_preview\RegistrationHelper.exe" /install "$INSTDIR"' $0
   ${If} $0 != 0

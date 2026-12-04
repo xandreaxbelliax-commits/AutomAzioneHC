@@ -5,6 +5,7 @@
 ## 0.1.14 · December 4, 2026 · test candidate
 
 - Added language selection during setup and from the **Language** menu: Italian, English, Simplified Chinese, Hindi, Spanish, Arabic, French, Bengali, Brazilian Portuguese, Indonesian and Urdu.
+- Fixed setup language selection so it applies from the first installer screen and is also saved for the app interface.
 - Translated the main setup and uninstall screens into Bengali and Urdu; uncommon NSIS messages may use English.
 - The language preference is saved per user; file names, layer names and project content are not translated.
 - Localized the guide, shortcuts and command palette; search accepts both Italian source text and the displayed translation.
