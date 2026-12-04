@@ -5,6 +5,7 @@
 ## 0.1.14 · 4 dicembre 2026 · candidata
 
 - Aggiunta la scelta della lingua durante l’installazione e nel menu **Lingua**: italiano, inglese, cinese semplificato, hindi, spagnolo, arabo, francese, bengalese, portoghese brasiliano, indonesiano e urdu.
+- Tradotte anche le schermate principali di installazione e disinstallazione in bengalese e urdu; i messaggi NSIS meno comuni possono usare l’inglese.
 - La preferenza viene salvata per l’utente; nomi dei file, livelli e contenuti dei progetti non vengono tradotti.
 - Localizzate anche la guida, le scorciatoie e la palette di ricerca; la ricerca accetta sia il testo italiano sia quello visualizzato.
 - Aggiunto l’allineamento da destra per campi e testi in arabo e urdu.

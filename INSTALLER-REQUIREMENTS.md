@@ -12,7 +12,7 @@
 ## Installazione per l’utente
 
 - Sistema previsto: Windows 10 o 11 a 64 bit.
-- L’installer propone tutte le 11 lingue; per bengalese e urdu le pagine standard di NSIS restano in inglese, mentre la preferenza scelta viene impostata nell’app.
+- L’installer propone tutte le 11 lingue. Anche le schermate principali di installazione e disinstallazione sono tradotte in bengalese e urdu; alcuni messaggi NSIS meno comuni e dettagli di errore possono restare in inglese.
 - L’installer propone una cartella, permette di sceglierne un’altra e chiede se creare il collegamento sul Desktop e se avviare il programma alla fine.
 - Prima dell’installazione mostra la pagina facoltativa per il contributo e la licenza GPL-3.0-or-later.
 - Se il runtime Microsoft Visual C++ richiesto non è presente o è obsoleto, Windows può chiedere autorizzazione per installarlo. Il componente condiviso non viene rimosso quando si disinstalla AutomAzioneHC.

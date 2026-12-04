@@ -82,12 +82,32 @@ class InstallerDonationPromptTests(unittest.TestCase):
 
     def test_bengali_and_urdu_installer_copy_follows_the_selected_app_language(self):
         script = (ROOT / "packaging" / "AutomAzioneHC.nsi").read_text(encoding="utf-8")
-        self.assertIn('StrCmp $AppLanguageCode "bn" installer_text_bn', script)
-        self.assertIn('StrCmp $AppLanguageCode "ur" installer_text_ur', script)
-        self.assertIn('StrCpy $DonationHeadingText "প্রোগ্রামটি বিনামূল্যে ও ওপেন সোর্স। কফি, দুর্ভাগ্যবশত, নয়।"', script)
-        self.assertIn('StrCpy $DonationHeadingText "یہ پروگرام مفت اور اوپن سورس ہے۔ افسوس، کافی نہیں۔"', script)
-        self.assertIn('StrCpy $DesktopShortcutLabelText "ডেস্কটপ শর্টকাট তৈরি করুন"', script)
-        self.assertIn('StrCpy $DesktopShortcutLabelText "ڈیسک ٹاپ شارٹ کٹ بنائیں"', script)
+        localized_strings = (ROOT / "packaging" / "installer-localization.nsh").read_text(encoding="utf-8")
+        self.assertIn('!insertmacro MUI_LANGUAGEEX "${__FILEDIR__}\\languages" "Bengali"', script)
+        self.assertIn('!insertmacro MUI_LANGUAGEEX "${__FILEDIR__}\\languages" "Urdu"', script)
+        self.assertIn('StrCpy $LANGUAGE ${LANG_Bengali}', script)
+        self.assertIn('StrCpy $LANGUAGE ${LANG_Urdu}', script)
+        for language in ("Bengali", "Urdu"):
+            language_file = ROOT / "packaging" / "languages" / f"{language}.nlf"
+            mui_file = ROOT / "packaging" / "languages" / f"{language}.nsh"
+            self.assertTrue(language_file.is_file())
+            self.assertTrue(mui_file.is_file())
+            self.assertTrue(language_file.read_bytes().startswith(b"\xef\xbb\xbf"))
+            nlf = language_file.read_text(encoding="utf-8")
+            mui = mui_file.read_text(encoding="utf-8")
+            self.assertIn("NLF v6", nlf)
+            self.assertIn("# Codepage - dash (-) means ASCII code page\n1200", nlf)
+            self.assertIn("!insertmacro LANGFILE", mui)
+            self.assertIn("MUI_TEXT_LICENSE_TITLE", mui)
+            self.assertIn("MUI_TEXT_DIRECTORY_TITLE", mui)
+            self.assertIn("MUI_TEXT_INSTALLING_TITLE", mui)
+            self.assertIn("MUI_UNTEXT_CONFIRM_TITLE", mui)
+        self.assertIn("# Language ID\n2117", (ROOT / "packaging" / "languages" / "Bengali.nlf").read_text(encoding="utf-8"))
+        self.assertIn("# Language ID\n1056", (ROOT / "packaging" / "languages" / "Urdu.nlf").read_text(encoding="utf-8"))
+        self.assertIn("# RTL - anything else than RTL means LTR\nRTL", (ROOT / "packaging" / "languages" / "Urdu.nlf").read_text(encoding="utf-8"))
+        for string_name in ("APP_LANG_PAGE_PROMPT", "DONATION_HEADING", "DONATION_BODY", "DONATION_FOOTER", "DESKTOP_SHORTCUT_LABEL"):
+            self.assertIn(f"{string_name} ${{LANG_Bengali}}", localized_strings)
+            self.assertIn(f"{string_name} ${{LANG_Urdu}}", localized_strings)
 
 
 if __name__ == "__main__":

@@ -12,7 +12,7 @@
 ## Installing the application
 
 - Supported system: Windows 10 or 11, 64-bit.
-- Setup offers all 11 app languages. NSIS’s standard setup pages remain in English for Bengali and Urdu, but the selected app language is still saved and applied.
+- Setup offers all 11 app languages. The main installation and uninstall screens are also translated into Bengali and Urdu; uncommon NSIS prompts and error details may still appear in English.
 - The installer asks which application language to use, then lets you choose the destination folder, whether to create a Desktop shortcut and whether to launch the app when setup finishes.
 - The app language can also be changed later from the **Language** menu. Existing user settings and projects are preserved when updating.
 - The optional donation page appears before the GPL-3.0-or-later license.

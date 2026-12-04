@@ -75,10 +75,13 @@ Page custom DonationPageShow DonationPageLeave
 !insertmacro MUI_LANGUAGE "French"
 !insertmacro MUI_LANGUAGE "PortugueseBR"
 !insertmacro MUI_LANGUAGE "Indonesian"
+!insertmacro MUI_LANGUAGEEX "${__FILEDIR__}\languages" "Bengali"
+!insertmacro MUI_LANGUAGEEX "${__FILEDIR__}\languages" "Urdu"
 !include "installer-localization.nsh"
 
 Function .onInit
   StrCpy $AppLanguageCode "it"
+  StrCpy $LANGUAGE ${LANG_Italian}
   InitPluginsDir
   File /oname=$PLUGINSDIR\paypal-support-qr.bmp "${QR_IMAGE}"
   File /oname=$PLUGINSDIR\vc_redist.x64.exe "${VC_REDIST_FILE}"
@@ -151,7 +154,7 @@ app_language_fr:
   Goto app_language_done
 app_language_bn:
   StrCpy $AppLanguageCode "bn"
-  StrCpy $LANGUAGE ${LANG_English}
+  StrCpy $LANGUAGE ${LANG_Bengali}
   Goto app_language_done
 app_language_pt:
   StrCpy $AppLanguageCode "pt-BR"
@@ -163,7 +166,7 @@ app_language_id:
   Goto app_language_done
 app_language_ur:
   StrCpy $AppLanguageCode "ur"
-  StrCpy $LANGUAGE ${LANG_English}
+  StrCpy $LANGUAGE ${LANG_Urdu}
 app_language_done:
 FunctionEnd
 
@@ -222,21 +225,6 @@ Function LoadLocalizedInstallerText
   StrCpy $DonationBodyText "$(DONATION_BODY)"
   StrCpy $DonationFooterText "$(DONATION_FOOTER)"
   StrCpy $DesktopShortcutLabelText "$(DESKTOP_SHORTCUT_LABEL)"
-  StrCmp $AppLanguageCode "bn" installer_text_bn
-  StrCmp $AppLanguageCode "ur" installer_text_ur
-  Return
-installer_text_bn:
-  StrCpy $DonationHeadingText "প্রোগ্রামটি বিনামূল্যে ও ওপেন সোর্স। কফি, দুর্ভাগ্যবশত, নয়।"
-  StrCpy $DonationBodyText "AutomAzioneHC আপনার$\r$\nকয়েকটি ক্লিক বাঁচালে বা$\r$\nমাউস ধর্মঘট করলে সাহায্য করলে,$\r$\nআপনি উন্নয়ন ও রক্ষণাবেক্ষণে$\r$\nসহায়তা করতে পারেন। অল্প অর্থও$\r$\nপার্থক্য গড়ে।$\r$\n$\r$\nঅনুদান ঐচ্ছিক: অনুদান ছাড়াই$\r$\nচালিয়ে যেতে Next চাপুন।$\r$\nকোনো পেওয়াল বা সাইবারপাঙ্ক$\r$\nজবরদস্তি নেই।"
-  StrCpy $DonationFooterText "সহযোগিতার জন্য ধন্যবাদ, প্রোগ্রামটি উপভোগ করুন।"
-  StrCpy $DesktopShortcutLabelText "ডেস্কটপ শর্টকাট তৈরি করুন"
-  Return
-installer_text_ur:
-  StrCpy $DonationHeadingText "یہ پروگرام مفت اور اوپن سورس ہے۔ افسوس، کافی نہیں۔"
-  StrCpy $DonationBodyText "اگر AutomAzioneHC آپ کے$\r$\nچند کلکس بچاتا ہے یا ماؤس کی$\r$\nہڑتال کے دوران مدد دیتا ہے، تو$\r$\nآپ اس کی ترقی اور دیکھ بھال میں$\r$\nتعاون کر سکتے ہیں۔ تھوڑی سی$\r$\nرقم بھی فرق ڈالتی ہے۔$\r$\n$\r$\nعطیہ اختیاری ہے: بغیر عطیہ$\r$\nجاری رکھنے کے لیے اگلا دبائیں۔$\r$\nنہ کوئی پے وال، نہ سائبرپنک$\r$\nبھتہ۔"
-  StrCpy $DonationFooterText "تعاون کا شکریہ، پروگرام سے لطف اٹھائیں۔"
-  StrCpy $DesktopShortcutLabelText "ڈیسک ٹاپ شارٹ کٹ بنائیں"
-  Return
 FunctionEnd
 
 Function DonationPageLeave
