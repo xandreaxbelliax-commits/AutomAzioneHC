@@ -30,7 +30,7 @@ Open **Help → Tool Instructions** or **Help → Shortcuts**. The command palet
 
 ## Support the project
 
-The purple **☕ Donate** button in the action bar opens a large window with a QR code and clickable PayPal link. Contributions are optional and do not unlock features. Read [Support the project](SOSTIENI_EN.md) or [Sostieni il progetto](SOSTIENI.md). Use the official links in the [English component inventory](THIRD_PARTY_COMPONENTS_EN.md) to support model and library authors.
+The purple **☕ Donate** button in the action bar opens a large window with a QR code and clickable PayPal link. Contributions are optional and do not unlock features. You can also donate directly via [PayPal](https://paypal.me/6Sh6in6). Read [Support the project](SOSTIENI_EN.md) or [Sostieni il progetto](SOSTIENI.md). Use the official links in the [English component inventory](THIRD_PARTY_COMPONENTS_EN.md) to support model and library authors.
 
 ## Developer setup
 
