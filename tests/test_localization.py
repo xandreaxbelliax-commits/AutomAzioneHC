@@ -3,6 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 import ast
+import re
 
 import localization
 from command_palette import filter_commands, localize_commands
@@ -36,6 +37,23 @@ class LocalizationTests(unittest.TestCase):
             self.assertEqual(localization.tr("AutomAzioneHC"), "AutomAzioneHC", code)
             for phrase in phrases:
                 self.assertNotEqual(localization.tr(phrase), phrase, (code, phrase))
+
+    def test_installer_error_and_uninstall_texts_cover_all_languages(self):
+        installer_text = (Path(__file__).parents[1] / "packaging" / "installer-localization.nsh").read_text(encoding="utf-8")
+        localized = {}
+        for key, language in re.findall(r"^LangString\s+(\w+)\s+\$\{(LANG_\w+)\}", installer_text, re.MULTILINE):
+            localized.setdefault(key, set()).add(language)
+        expected_languages = {
+            "LANG_Italian", "LANG_English", "LANG_SimpChinese", "LANG_Hindi",
+            "LANG_Spanish", "LANG_Arabic", "LANG_French", "LANG_PortugueseBR",
+            "LANG_Indonesian", "LANG_Bengali", "LANG_Urdu",
+        }
+        for key in (
+            "INSTALL_DUPLICATE_WARNING", "INVALID_INSTALL_PATH", "VC_RUNTIME_FAILURE",
+            "REGISTRATION_FAILURE", "UNINSTALL_REGISTRATION_FAILURE",
+            "UNINSTALL_REGISTRATION_WARNING", "UNINSTALL_SHORTCUT_LABEL",
+        ):
+            self.assertEqual(localized.get(key), expected_languages, key)
 
     def test_remaining_visible_ui_phrases_are_localized(self):
         phrases = (
@@ -347,6 +365,7 @@ class LocalizationTests(unittest.TestCase):
             self.assertEqual(display_mode.get(), "Bianco")
             for code, _name in localization.LANGUAGES:
                 localization.set_language(code, root)
+                self.assertEqual(edit.entrycget(1, "label"), localization.tr("Copia livelli interi"), code)
                 expected_values = tuple(localization.tr(value) for value in ("Trasparenza", "Fondo scuro", "Bianco"))
                 self.assertEqual(tuple(mode_combo.cget("values")), expected_values, code)
                 self.assertEqual(tuple(model_combo.cget("values")), (localization.tr("Real-ESRGAN — generale"),), code)

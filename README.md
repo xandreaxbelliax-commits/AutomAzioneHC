@@ -6,13 +6,13 @@ AutomAzioneHC nasce per rendere facile lo scontorno delle immagini e raggiungere
 
 Accanto allo scontorno, include strumenti per lavorare sulle immagini come laccio poligonale, bacchetta magica, pennelli e gomma, oltre alla gestione di livelli e frame video e all’animazione. L’IA locale può anche ingrandire immagini; le funzioni generative e di modifica sono opzionali.
 
-**Versione:** 0.1.15 candidata · **Sistema:** Windows 10/11, 64 bit · **Licenza:** GPL-3.0-or-later.
+**Versione:** 0.1.16 candidata · **Sistema:** Windows 10/11, 64 bit · **Licenza:** GPL-3.0-or-later.
 
 Le modifiche di questa versione sono elencate in [CHANGELOG.md](CHANGELOG.md).
 
 ## Installazione
 
-Scarica l’ultima versione pubblicata dalla pagina **Releases**. La candidata 0.1.15 è in prova e non è ancora pubblicata: l’installer di test viene fornito separatamente finché non sarà verificato. L’installazione consente di scegliere la cartella, creare un collegamento sul Desktop e avviare subito il programma.
+Scarica l’ultima versione pubblicata dalla pagina **Releases**. La candidata 0.1.16 è in prova e non è ancora pubblicata: l’installer di test viene fornito separatamente finché non sarà verificato. L’installazione consente di scegliere la cartella, creare un collegamento sul Desktop e avviare subito il programma.
 
 Durante l’installazione puoi scegliere una delle 11 lingue; in seguito puoi cambiarla dal menu **Lingua**. La preferenza resta salvata per il tuo utente.
 

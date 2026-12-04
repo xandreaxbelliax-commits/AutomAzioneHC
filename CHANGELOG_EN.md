@@ -2,6 +2,12 @@
 
 [Italian](CHANGELOG.md) · [English](CHANGELOG_EN.md)
 
+## 0.1.16 · December 4, 2026 · test candidate
+
+- Completed localization of the “Copy Full Layers” menu item and installer error and uninstall messages in all 11 languages.
+- The Start menu uninstall shortcut follows the selected language and is also cleaned up when upgrading an older installation.
+- This is not a public release. Test the installer before publication.
+
 ## 0.1.15 · December 4, 2026 · test candidate
 
 - Completed localization of history entries, image-folder lists, file-dialog filters and text drawn on the canvas.

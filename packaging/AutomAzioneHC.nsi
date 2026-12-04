@@ -210,7 +210,7 @@ Function DirectoryPageLeave
   GetFullPathName $1 "$1"
   GetFullPathName $2 "$INSTDIR"
   StrCmp $1 $2 directory_path_accepted
-  MessageBox MB_ICONEXCLAMATION|MB_OK "AutomAzioneHC è già installato in:$\r$\n$1$\r$\nPer aggiornare questa installazione, scegli la stessa cartella. Per spostarla, disinstalla prima la versione esistente."
+  MessageBox MB_ICONEXCLAMATION|MB_OK "$(INSTALL_DUPLICATE_WARNING)"
   Abort
 directory_path_accepted:
 FunctionEnd
@@ -248,7 +248,7 @@ Function un.onInit
   GetFullPathName $1 "$INSTDIR"
   StrCmp $0 "$1" un_valid_install_path
 un_invalid_install_path:
-  MessageBox MB_ICONSTOP|MB_OK "Percorso installazione non valido o non riconosciuto. Per sicurezza non è stato rimosso alcun file."
+  MessageBox MB_ICONSTOP|MB_OK "$(INVALID_INSTALL_PATH)"
   Abort
 un_valid_install_path:
   StrCpy $INSTDIR $0
@@ -260,7 +260,7 @@ Section "AutomAzioneHC"
 
   ExecWait '"$PLUGINSDIR\RegistrationHelper.exe" /install-vc-runtime "$PLUGINSDIR\vc_redist.x64.exe"' $0
   ${If} $0 != 0
-    MessageBox MB_ICONSTOP "Installazione del prerequisito Visual C++ non riuscita (codice $0). L'app non è stata installata. Se la richiesta UAC è stata annullata, riesegui l'installer e approva il componente Microsoft necessario."
+    MessageBox MB_ICONSTOP "$(VC_RUNTIME_FAILURE)"
     Abort
   ${EndIf}
 
@@ -280,7 +280,7 @@ Section "AutomAzioneHC"
     Delete "$SMPROGRAMS\AutomAzioneHC\AutomAzioneHC.lnk"
     Delete "$SMPROGRAMS\AutomAzioneHC\Disinstalla AutomAzioneHC.lnk"
     RMDir "$SMPROGRAMS\AutomAzioneHC"
-    MessageBox MB_ICONSTOP "Impossibile registrare AutomAzioneHC per questo utente. Nessuna associazione predefinita è stata modificata. Codice: $0"
+    MessageBox MB_ICONSTOP "$(REGISTRATION_FAILURE)"
     Abort
   ${EndIf}
 
@@ -295,8 +295,14 @@ Section "AutomAzioneHC"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
 
   CreateDirectory "$SMPROGRAMS\AutomAzioneHC"
+  ReadRegStr $1 HKCU "Software\AutomAzioneHC\Install" "UninstallShortcutLabel"
+  ${If} $1 == ""
+    StrCpy $1 "Disinstalla AutomAzioneHC"
+  ${EndIf}
+  Delete "$SMPROGRAMS\AutomAzioneHC\$1.lnk"
   CreateShortcut "$SMPROGRAMS\AutomAzioneHC\AutomAzioneHC.lnk" "$INSTDIR\AutomAzioneHC.exe" "" "$INSTDIR\_internal\assets\automazionehc.ico"
-  CreateShortcut "$SMPROGRAMS\AutomAzioneHC\Disinstalla AutomAzioneHC.lnk" "$INSTDIR\Uninstall.exe"
+  CreateShortcut "$SMPROGRAMS\AutomAzioneHC\$(UNINSTALL_SHORTCUT_LABEL).lnk" "$INSTDIR\Uninstall.exe"
+  WriteRegStr HKCU "Software\AutomAzioneHC\Install" "UninstallShortcutLabel" "$(UNINSTALL_SHORTCUT_LABEL)"
 SectionEnd
 
 Section "Uninstall"
@@ -305,20 +311,24 @@ Section "Uninstall"
   SetOutPath "$TEMP"
   ExecWait '"$INSTDIR\_internal\shell_preview\RegistrationHelper.exe" /uninstall "$INSTDIR"' $0
   ${If} $0 == 1
-    MessageBox MB_ICONSTOP "Non è stato possibile ripristinare in sicurezza le registrazioni Windows. I file non sono stati rimossi. Codice: $0"
+    MessageBox MB_ICONSTOP "$(UNINSTALL_REGISTRATION_FAILURE)"
     Abort
   ${ElseIf} $0 == 2
-    MessageBox MB_ICONEXCLAMATION "Alcuni valori Windows erano stati modificati dopo l'installazione e sono stati lasciati intatti. Il backup è conservato in %LOCALAPPDATA%\AutomAzioneHC."
+    MessageBox MB_ICONEXCLAMATION "$(UNINSTALL_REGISTRATION_WARNING)"
   ${EndIf}
 
   ReadRegStr $1 HKCU "Software\AutomAzioneHC\Install" "InstallPath"
   ReadRegDWORD $2 HKCU "Software\AutomAzioneHC\Install" "DesktopShortcut"
+  ReadRegStr $3 HKCU "Software\AutomAzioneHC\Install" "UninstallShortcutLabel"
+  ${If} $3 == ""
+    StrCpy $3 "Disinstalla AutomAzioneHC"
+  ${EndIf}
   ${If} $1 == $INSTDIR
     DeleteRegKey HKCU "Software\AutomAzioneHC\Install"
     DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\AutomAzioneHC"
   ${EndIf}
   Delete "$SMPROGRAMS\AutomAzioneHC\AutomAzioneHC.lnk"
-  Delete "$SMPROGRAMS\AutomAzioneHC\Disinstalla AutomAzioneHC.lnk"
+  Delete "$SMPROGRAMS\AutomAzioneHC\$3.lnk"
   ${If} $2 == 1
     Delete "$DESKTOP\AutomAzioneHC.lnk"
   ${EndIf}

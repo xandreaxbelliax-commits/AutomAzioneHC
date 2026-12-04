@@ -14,7 +14,12 @@ class VCRedistInstallerTests(unittest.TestCase):
         runtime_call = source.index("/install-vc-runtime")
         registry_call = source.index('RegistrationHelper.exe" /install "$INSTDIR"')
         self.assertLess(runtime_call, registry_call)
-        self.assertIn("UAC", source[runtime_call:registry_call])
+        self.assertIn('MessageBox MB_ICONSTOP "$(VC_RUNTIME_FAILURE)"', source[runtime_call:registry_call])
+        localized_messages = (ROOT / "packaging" / "installer-localization.nsh").read_text(encoding="utf-8")
+        uac_texts = [line for line in localized_messages.splitlines()
+                     if line.startswith("LangString VC_RUNTIME_FAILURE ")]
+        self.assertEqual(len(uac_texts), 11)
+        self.assertTrue(all("UAC" in line for line in uac_texts))
 
     def test_runtime_helper_checks_version_and_waits_for_elevated_redist(self):
         source = (ROOT / "shell_preview" / "RegistrationHelper.cs").read_text(encoding="utf-8")

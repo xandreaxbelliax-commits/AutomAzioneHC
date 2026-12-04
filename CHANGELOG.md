@@ -2,6 +2,12 @@
 
 [Italian](CHANGELOG.md) · [English](CHANGELOG_EN.md)
 
+## 0.1.16 · 4 dicembre 2026 · candidata
+
+- Completate le traduzioni delle voci “Copia livelli interi” nei menu e dei messaggi di errore e disinstallazione dell’installer in tutte le 11 lingue.
+- Il collegamento di disinstallazione nel menu Start segue la lingua scelta e viene rimosso correttamente anche quando si aggiorna una vecchia installazione.
+- Questa candidata non è una release pubblica: attendere il test dell’installer prima della pubblicazione.
+
 ## 0.1.15 · 4 dicembre 2026 · candidata
 
 - Completata la traduzione delle etichette della cronologia, delle cartelle immagini, dei filtri dei file e dei testi disegnati sulla tela.
