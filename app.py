@@ -176,6 +176,7 @@ from command_palette import CommandPalette
 from help_center import HelpCenter
 from document_tabs import APP_VARIANT_TITLE,path_key,tab_bounds_at
 from project_format import PROJECT_EXTENSION, is_project_file
+import localization
 
 
 class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,FolderBatchUI,PresetUI,LassoPresetUI,BrushPresetUI,LassoAngleUI):
@@ -1001,6 +1002,13 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         help_menu.add_command(label='Informazioni su AutomAzioneHC…',command=self.open_about)
         help_menu.add_command(label='Cerca comandi…  Ctrl+Maiusc+P',command=self.open_command_palette)
         menu.add_cascade(label='Guida',menu=help_menu)
+        self.language_var=tk.StringVar(root,value=localization.current_language())
+        language_menu=tk.Menu(menu,tearoff=False,bg='#333333',fg='#eeeeee',activebackground='#555555')
+        for language_code,language_label in localization.LANGUAGES:
+            language_menu.add_radiobutton(label=language_label,variable=self.language_var,
+                value=language_code,command=lambda code=language_code:self.change_language(code))
+        menu.add_cascade(label='Lingua',menu=language_menu)
+        self.language_menu=language_menu
         self.command_palette=CommandPalette(root,lambda:self.command_entries)
         self.help_center=HelpCenter(root,self.open_command_palette)
         # Keep help actions available in the existing searchable command palette.
@@ -6758,6 +6766,20 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         except (OSError,ValueError,TypeError):data={}
         return data if isinstance(data,dict) else {}
 
+    def change_language(self,code):
+        previous=localization.current_language()
+        try:
+            localization.save_language(user_config_path('language.json'),code)
+        except (OSError,ValueError,TypeError) as error:
+            self.language_var.set(previous)
+            messagebox.showerror('Lingua non salvata',f'Impossibile salvare la lingua scelta: {error}',parent=self.root)
+            return
+        selected=localization.set_language(code,self.root)
+        self.language_var.set(selected)
+        self.command_palette.refresh_language()
+        self.help_center.refresh_language()
+        self.status.set(localization.tr('Lingua aggiornata.'))
+
     def panel_layout_snapshot(self):
         floating={}
         for name in self.panel_floating:
@@ -7970,6 +7992,7 @@ def main(argv=None):
         return
     if not primary:
         return
+    localization.install_tk(localization.read_language(user_config_path('language.json')))
     set_windows_app_user_model_id()
     try:
         from drag_drop import create_root,install_drop_targets

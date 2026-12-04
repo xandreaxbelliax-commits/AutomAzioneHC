@@ -1,5 +1,7 @@
 # Sostieni AutomAzioneHC
 
+[Italiano](SOSTIENI.md) · [English](SOSTIENI_EN.md)
+
 ## Il punk non paga il caffè (purtroppo)
 
 Se AutomAzioneHC ti ha fatto risparmiare tempo o ti ha evitato una selezione al pixel con il mouse in sciopero, puoi lasciare un contributo volontario:

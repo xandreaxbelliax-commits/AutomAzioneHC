@@ -23,6 +23,7 @@ class InstallerDonationPromptTests(unittest.TestCase):
 
     def test_optional_donation_page_precedes_installation_pages(self):
         script = (ROOT / "packaging" / "AutomAzioneHC.nsi").read_text(encoding="utf-8")
+        script += "\n" + (ROOT / "packaging" / "installer-localization.nsh").read_text(encoding="utf-8")
         license_file = (ROOT / "LICENSE").read_text(encoding="utf-8")
         spec = (ROOT / "packaging" / "AutomAzioneHC.spec").read_text(encoding="utf-8")
         readable_copy = " ".join(script.replace("$\\r$\\n", " ").casefold().split())
@@ -36,8 +37,8 @@ class InstallerDonationPromptTests(unittest.TestCase):
         self.assertLess(license_page, directory_page)
         self.assertLess(donation_page, install_page)
         self.assertIn("premi avanti per continuare senza donare", readable_copy)
-        self.assertIn('!define MUI_PAGE_HEADER_TEXT "Licenza GPL-3.0-or-later"', script)
-        self.assertIn("Per proseguire devi accettarne i termini", script)
+        self.assertIn('!define MUI_PAGE_HEADER_TEXT "GPL-3.0-or-later"', script)
+        self.assertIn('!insertmacro MUI_PAGE_LICENSE "${STAGE_DIR}\\_internal\\LICENSE"', script)
         self.assertIn("GPL-3.0-or-later", license_file)
         self.assertIn('(str(RELEASE_ROOT / "LICENSE"), ".")', spec)
 
@@ -58,6 +59,8 @@ class InstallerDonationPromptTests(unittest.TestCase):
 
     def test_donation_page_has_full_centered_punk_copy_and_visible_link(self):
         script = (ROOT / "packaging" / "AutomAzioneHC.nsi").read_text(encoding="utf-8")
+        localized_strings = (ROOT / "packaging" / "installer-localization.nsh").read_text(encoding="utf-8")
+        script += "\n" + localized_strings
         readable_copy = " ".join(script.replace("$\\r$\\n", " ").casefold().split())
 
         self.assertIn('"Il programma è gratis e open source. Il caffè, purtroppo, no."', script)
@@ -75,7 +78,7 @@ class InstallerDonationPromptTests(unittest.TestCase):
         self.assertIn('SetCtlColors $DonationFooter "1E5AA8" "transparent"', script)
         self.assertRegex(script, r'\$\{NSD_SetStretchedBitmap\} \$DonationQrControl "\$PLUGINSDIR\\paypal-support-qr\.bmp" \$DonationQrHandle')
         self.assertIn('182u 14u 92u 96u', script)
-        self.assertIn('8u 127u 299u 12u "Grazie per la collaborazione e goditi il programma."', script)
+        self.assertIn('LangString DONATION_FOOTER ${LANG_Italian} "Grazie per la collaborazione e goditi il programma."', script)
 
 
 if __name__ == "__main__":

@@ -38,7 +38,6 @@ ShowUnInstDetails show
 !define MUI_ICON "${STAGE_DIR}\_internal\assets\automazionehc.ico"
 !define MUI_UNICON "${STAGE_DIR}\_internal\assets\automazionehc.ico"
 !define MUI_FINISHPAGE_RUN "$INSTDIR\AutomAzioneHC.exe"
-!define MUI_FINISHPAGE_RUN_TEXT "Avvia AutomAzioneHC"
 Var DesktopShortcutCheckbox
 Var DonationQrControl
 Var DonationQrHandle
@@ -49,9 +48,11 @@ Var DonationBody
 Var DonationBodyFont
 Var DonationLinkFont
 Var DonationFooter
+Var AppLanguageCombo
+Var AppLanguageCode
+Page custom AppLanguagePageShow AppLanguagePageLeave
 Page custom DonationPageShow DonationPageLeave
-!define MUI_PAGE_HEADER_TEXT "Licenza GPL-3.0-or-later"
-!define MUI_PAGE_HEADER_SUBTEXT "Leggi la licenza del programma. Per proseguire devi accettarne i termini."
+!define MUI_PAGE_HEADER_TEXT "GPL-3.0-or-later"
 !insertmacro MUI_PAGE_LICENSE "${STAGE_DIR}\_internal\LICENSE"
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE DirectoryPageLeave
 !insertmacro MUI_PAGE_DIRECTORY
@@ -62,12 +63,104 @@ Page custom DonationPageShow DonationPageLeave
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "Italian"
+!insertmacro MUI_LANGUAGE "English"
+!insertmacro MUI_LANGUAGE "SimpChinese"
+!insertmacro MUI_LANGUAGE "Hindi"
+!insertmacro MUI_LANGUAGE "Spanish"
+!insertmacro MUI_LANGUAGE "Arabic"
+!insertmacro MUI_LANGUAGE "French"
+!insertmacro MUI_LANGUAGE "PortugueseBR"
+!insertmacro MUI_LANGUAGE "Indonesian"
+!include "installer-localization.nsh"
 
 Function .onInit
+  StrCpy $AppLanguageCode "it"
   InitPluginsDir
   File /oname=$PLUGINSDIR\paypal-support-qr.bmp "${QR_IMAGE}"
   File /oname=$PLUGINSDIR\vc_redist.x64.exe "${VC_REDIST_FILE}"
   File /oname=$PLUGINSDIR\RegistrationHelper.exe "${STAGE_DIR}\_internal\shell_preview\RegistrationHelper.exe"
+FunctionEnd
+
+Function AppLanguagePageShow
+  nsDialogs::Create 1018
+  Pop $0
+  ${If} $0 == error
+    Abort
+  ${EndIf}
+  ${NSD_CreateLabel} 8u 8u 299u 20u "$(APP_LANG_PAGE_PROMPT)"
+  Pop $1
+  ${NSD_CreateDropList} 8u 33u 180u 122u ""
+  Pop $AppLanguageCombo
+  ${NSD_CB_AddString} $AppLanguageCombo "Italiano"
+  ${NSD_CB_AddString} $AppLanguageCombo "English"
+  ${NSD_CB_AddString} $AppLanguageCombo "简体中文"
+  ${NSD_CB_AddString} $AppLanguageCombo "हिन्दी"
+  ${NSD_CB_AddString} $AppLanguageCombo "Español"
+  ${NSD_CB_AddString} $AppLanguageCombo "العربية"
+  ${NSD_CB_AddString} $AppLanguageCombo "Français"
+  ${NSD_CB_AddString} $AppLanguageCombo "বাংলা"
+  ${NSD_CB_AddString} $AppLanguageCombo "Português (Brasil)"
+  ${NSD_CB_AddString} $AppLanguageCombo "Bahasa Indonesia"
+  ${NSD_CB_AddString} $AppLanguageCombo "اردو"
+  ${NSD_CB_SelectStringExact} $AppLanguageCombo "Italiano"
+  nsDialogs::Show
+FunctionEnd
+
+Function AppLanguagePageLeave
+  ${NSD_GetText} $AppLanguageCombo $0
+  StrCmp $0 "English" app_language_en
+  StrCmp $0 "简体中文" app_language_zh
+  StrCmp $0 "हिन्दी" app_language_hi
+  StrCmp $0 "Español" app_language_es
+  StrCmp $0 "العربية" app_language_ar
+  StrCmp $0 "Français" app_language_fr
+  StrCmp $0 "বাংলা" app_language_bn
+  StrCmp $0 "Português (Brasil)" app_language_pt
+  StrCmp $0 "Bahasa Indonesia" app_language_id
+  StrCmp $0 "اردو" app_language_ur
+  StrCpy $AppLanguageCode "it"
+  StrCpy $LANGUAGE ${LANG_Italian}
+  Goto app_language_done
+app_language_en:
+  StrCpy $AppLanguageCode "en"
+  StrCpy $LANGUAGE ${LANG_English}
+  Goto app_language_done
+app_language_zh:
+  StrCpy $AppLanguageCode "zh-CN"
+  StrCpy $LANGUAGE ${LANG_SimpChinese}
+  Goto app_language_done
+app_language_hi:
+  StrCpy $AppLanguageCode "hi"
+  StrCpy $LANGUAGE ${LANG_Hindi}
+  Goto app_language_done
+app_language_es:
+  StrCpy $AppLanguageCode "es"
+  StrCpy $LANGUAGE ${LANG_Spanish}
+  Goto app_language_done
+app_language_ar:
+  StrCpy $AppLanguageCode "ar"
+  StrCpy $LANGUAGE ${LANG_Arabic}
+  Goto app_language_done
+app_language_fr:
+  StrCpy $AppLanguageCode "fr"
+  StrCpy $LANGUAGE ${LANG_French}
+  Goto app_language_done
+app_language_bn:
+  StrCpy $AppLanguageCode "bn"
+  StrCpy $LANGUAGE ${LANG_English}
+  Goto app_language_done
+app_language_pt:
+  StrCpy $AppLanguageCode "pt-BR"
+  StrCpy $LANGUAGE ${LANG_PortugueseBR}
+  Goto app_language_done
+app_language_id:
+  StrCpy $AppLanguageCode "id"
+  StrCpy $LANGUAGE ${LANG_Indonesian}
+  Goto app_language_done
+app_language_ur:
+  StrCpy $AppLanguageCode "ur"
+  StrCpy $LANGUAGE ${LANG_English}
+app_language_done:
 FunctionEnd
 
 Function DonationPageShow
@@ -77,13 +170,13 @@ Function DonationPageShow
     Abort
   ${EndIf}
 
-  nsDialogs::CreateControl STATIC "${DEFAULT_STYLES}|${SS_CENTER}|${SS_NOTIFY}" 0x0 8u 5u 299u 20u "Il programma è gratis e open source. Il caffè, purtroppo, no."
+  nsDialogs::CreateControl STATIC "${DEFAULT_STYLES}|${SS_CENTER}|${SS_NOTIFY}" 0x0 8u 5u 299u 20u "$(DONATION_HEADING)"
   Pop $DonationHeading
   CreateFont $DonationHeadingFont "Segoe UI" 11 700
   SendMessage $DonationHeading ${WM_SETFONT} $DonationHeadingFont 1
   SetCtlColors $DonationHeading "800080" "transparent"
 
-  ${NSD_CreateLabel} 8u 28u 164u 108u "Se AutomAzioneHC ti evita$\r$\nqualche clic o il mouse in sciopero,$\r$\npuoi sostenere sviluppo e$\r$\nmanutenzione.$\r$\nAnche 2 spicci fanno la differenza.$\r$\n$\r$\nÈ facoltativo: premi Avanti$\r$\nper continuare senza donare.$\r$\nNiente paywall, niente ricatto$\r$\ncyberpunk."
+  ${NSD_CreateLabel} 8u 28u 164u 108u "$(DONATION_BODY)"
   Pop $DonationBody
   CreateFont $DonationBodyFont "Segoe UI" 9 700
   SendMessage $DonationBody ${WM_SETFONT} $DonationBodyFont 1
@@ -100,7 +193,7 @@ Function DonationPageShow
   SetCtlColors $DonationLink "1E5AA8" "transparent"
   ${NSD_OnClick} $DonationLink DonationLinkClicked
 
-  nsDialogs::CreateControl STATIC "${DEFAULT_STYLES}|${SS_CENTER}" 0x0 8u 127u 299u 12u "Grazie per la collaborazione e goditi il programma."
+  nsDialogs::CreateControl STATIC "${DEFAULT_STYLES}|${SS_CENTER}" 0x0 8u 127u 299u 12u "$(DONATION_FOOTER)"
   Pop $DonationFooter
   SendMessage $DonationFooter ${WM_SETFONT} $DonationBodyFont 1
   SetCtlColors $DonationFooter "1E5AA8" "transparent"
@@ -128,7 +221,7 @@ directory_path_accepted:
 FunctionEnd
 
 Function FinishPageShow
-  ${NSD_CreateCheckbox} 120u 110u 195u 12u "Crea un collegamento sul Desktop"
+  ${NSD_CreateCheckbox} 120u 110u 195u 12u "$(DESKTOP_SHORTCUT_LABEL)"
   Pop $DesktopShortcutCheckbox
   ClearErrors
   ReadRegDWORD $0 HKCU "Software\AutomAzioneHC\Install" "DesktopShortcut"
@@ -177,6 +270,13 @@ Section "AutomAzioneHC"
 
   SetOutPath "$INSTDIR"
   File /r "${STAGE_DIR}\*"
+
+  CreateDirectory "$LOCALAPPDATA\AutomAzioneHC\config"
+  IfFileExists "$LOCALAPPDATA\AutomAzioneHC\config\language.json" app_language_preference_exists
+  FileOpen $0 "$LOCALAPPDATA\AutomAzioneHC\config\language.json" "w"
+  FileWrite $0 `{"language":"$AppLanguageCode"}`
+  FileClose $0
+app_language_preference_exists:
 
   ExecWait '"$INSTDIR\_internal\shell_preview\RegistrationHelper.exe" /install "$INSTDIR"' $0
   ${If} $0 != 0

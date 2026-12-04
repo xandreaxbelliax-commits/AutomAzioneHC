@@ -1,16 +1,18 @@
 # Installer Windows e stato delle verifiche
 
-## Pacchetto 0.1.13
+[Italiano](INSTALLER-REQUIREMENTS.md) · [English](INSTALLER-REQUIREMENTS_EN.md)
 
-- File: `AutomAzioneHC-Setup-0.1.13.exe`.
-- Dimensione: 313.456.289 byte.
-- SHA-256: `2800B23E4403E0677DDEA1C815D154AEBACC619B8C20DBE6E2E62872B70F0AE6`.
-- Build completata con PyInstaller e NSIS 3.13; i 341 test automatici sono passati. Non viene distribuito un pacchetto portable per questa versione.
+## Candidata 0.1.14
+
+- File candidato: `AutomAzioneHC-Setup-0.1.14.exe` (build locale; non ancora pubblicata).
+- Dimensione: 313.787.919 byte. SHA-256: `1515D985E1F068E1C792BCDE5051D18DBC0744E49EBA8CD408C07E293F3D3692`.
+- La release pubblica più recente resta la 0.1.13 fino al test e all’approvazione di questa candidata.
 - Il pacchetto include l’app e gli avvisi di licenza, ma non include modelli IA o motori opzionali. Questi si scaricano dal programma solo dopo una scelta esplicita.
 
 ## Installazione per l’utente
 
 - Sistema previsto: Windows 10 o 11 a 64 bit.
+- L’installer propone tutte le 11 lingue; per bengalese e urdu le pagine standard di NSIS restano in inglese, mentre la preferenza scelta viene impostata nell’app.
 - L’installer propone una cartella, permette di sceglierne un’altra e chiede se creare il collegamento sul Desktop e se avviare il programma alla fine.
 - Prima dell’installazione mostra la pagina facoltativa per il contributo e la licenza GPL-3.0-or-later.
 - Se il runtime Microsoft Visual C++ richiesto non è presente o è obsoleto, Windows può chiedere autorizzazione per installarlo. Il componente condiviso non viene rimosso quando si disinstalla AutomAzioneHC.
@@ -29,7 +31,7 @@
 ## Verifiche e limiti
 
 - Controllo statico della sintassi dei moduli modificati completato.
-- Suite automatica completata: 341 test passati. Build PyInstaller e installer NSIS 3.13 completati.
+- Suite automatica completata: 351 test passati. Build PyInstaller e installer NSIS 3.13 completati.
 - Questa build non è stata installata di nuovo su un profilo Windows pulito durante la preparazione del rilascio; apertura, aggiornamento e disinstallazione vanno verificati sul pacchetto pubblicato.
 - Le funzioni di generazione e modifica strutturale con IA non sono state testate a fondo; il programma mostra un avviso nelle rispettive finestre.
 - Il download e l’inferenza end-to-end di ogni componente opzionale non sono stati verificati con questo installer. Prima di usarli, consultare le fonti e le licenze nel file `THIRD_PARTY_COMPONENTS.md`.

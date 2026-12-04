@@ -2,6 +2,7 @@
 import unicodedata
 import tkinter as tk
 from tkinter import ttk
+import localization
 
 
 def _search_text(value):
@@ -28,11 +29,33 @@ def filter_commands(commands, query):
     return matches
 
 
+def localize_commands(commands):
+    localized = []
+    for source in commands:
+        command = dict(source)
+        source_label = source.get("label", "")
+        source_category = source.get("category", "")
+        source_path = source.get("menu_path", "")
+        label = localization.tr(source_label)
+        category = localization.tr(source_category)
+        path = " → ".join(localization.tr(part.strip()) for part in source_path.split("→"))
+        command["label"] = label
+        command["category"] = category
+        command["menu_path"] = path
+        command["keywords"] = " ".join((
+            source.get("keywords", ""), source_label, source_category, source_path,
+            label, category, path, localization.tr(source.get("keywords", "")),
+        ))
+        localized.append(command)
+    return localized
+
+
 class CommandPalette:
     def __init__(self, root, commands_provider):
         self.root = root
         self.commands_provider = commands_provider
         self.window = None
+        self._refresh_callback = None
 
     def show(self):
         if self.window is not None and self.window.winfo_exists():
@@ -74,18 +97,20 @@ class CommandPalette:
         self.hint.pack(anchor="w", pady=(8, 0))
 
         def refresh(*_):
-            self.result_commands = filter_commands(self.commands_provider(), self.query.get())
+            self.result_commands = filter_commands(
+                localize_commands(self.commands_provider()), self.query.get()
+            )
             self.results.delete(0, "end")
             for command in self.result_commands:
                 shortcut = command.get("shortcut", "")
                 suffix = f"    {shortcut}" if shortcut else ""
                 self.results.insert("end", f"{command['category']}    {command['label']}{suffix}")
             if self.result_commands:
-                self.hint.configure(text="Invio: esegui · Esc: chiudi · Ctrl+Maiusc+P: apri")
+                self.hint.configure(text=localization.tr("Invio: esegui · Esc: chiudi · Ctrl+Maiusc+P: apri"))
                 self.results.selection_set(0)
                 self.results.activate(0)
             else:
-                self.hint.configure(text="Nessun comando corrispondente · Esc: chiudi")
+                self.hint.configure(text=localization.tr("Nessun comando corrispondente · Esc: chiudi"))
 
         def close(_event=None):
             if self.window is not None and self.window.winfo_exists():
@@ -112,6 +137,7 @@ class CommandPalette:
             return "break"
 
         self.query.trace_add("write", refresh)
+        self._refresh_callback = refresh
         self.search.bind("<Return>", execute)
         self.search.bind("<Down>", move_to_results)
         self.results.bind("<Return>", execute)
@@ -121,4 +147,8 @@ class CommandPalette:
         refresh()
         window.grab_set()
         window.after_idle(self.search.focus_force)
+
+    def refresh_language(self):
+        if self.window is not None and self.window.winfo_exists() and self._refresh_callback:
+            self._refresh_callback()
 

@@ -1,16 +1,20 @@
 # AutomAzioneHC
 
+[Italiano](README.md) · [English](README_EN.md)
+
 AutomAzioneHC nasce per rendere facile lo scontorno delle immagini e raggiungere un’accuratezza elevata con automazioni configurabili: il riconoscimento del soggetto è seguito da passaggi di selezione e rifinitura, che puoi controllare e correggere manualmente.
 
 Accanto allo scontorno, include strumenti per lavorare sulle immagini come laccio poligonale, bacchetta magica, pennelli e gomma, oltre alla gestione di livelli e frame video e all’animazione. L’IA locale può anche ingrandire immagini; le funzioni generative e di modifica sono opzionali.
 
-**Versione:** 0.1.13 · **Sistema:** Windows 10/11, 64 bit · **Licenza:** GPL-3.0-or-later.
+**Versione:** 0.1.14 candidata · **Sistema:** Windows 10/11, 64 bit · **Licenza:** GPL-3.0-or-later.
 
 Le modifiche di questa versione sono elencate in [CHANGELOG.md](CHANGELOG.md).
 
 ## Installazione
 
-Scarica `AutomAzioneHC-Setup-0.1.13.exe` dalla pagina **Releases** e avvia l’installer. Puoi scegliere la cartella, decidere se creare un collegamento sul Desktop e se avviare subito il programma. L’installer può chiedere l’autorizzazione di Windows per installare il runtime Microsoft Visual C++ se manca o è obsoleto.
+Scarica l’ultima versione pubblicata dalla pagina **Releases**. La candidata 0.1.14 è in prova e non è ancora pubblicata: l’installer di test viene fornito separatamente finché non sarà verificato. L’installazione consente di scegliere la cartella, creare un collegamento sul Desktop e avviare subito il programma.
+
+Durante l’installazione puoi scegliere una delle 11 lingue; in seguito puoi cambiarla dal menu **Lingua**. La preferenza resta salvata per il tuo utente.
 
 I nuovi progetti usano l’estensione `.aahc`; i progetti `.scontorno` esistenti restano apribili. L’installazione registra il formato per l’utente corrente e non imposta silenziosamente AutomAzioneHC come app predefinita.
 

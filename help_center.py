@@ -3,6 +3,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from command_palette import filter_commands
+import localization
 from lasso_modes import LASSO_SHARED_TOOL, LASSO_INDEPENDENT_TOOL
 from wand_modes import WAND_SHARED_TOOL, WAND_INDEPENDENT_TOOL
 from tool_icons import COLOR_INTENSITY_TOOL, TOOLS
@@ -214,6 +215,8 @@ class HelpCenter:
         self.root = root
         self.open_palette = open_palette
         self.window = None
+        self.tool_records = []
+        self.shortcut_records = []
 
     def show(self, section="tools"):
         if self.window is not None and self.window.winfo_exists():
@@ -252,8 +255,9 @@ class HelpCenter:
 
     def _build_tools(self):
         tab = self.tool_tab
-        ttk.Label(tab, text="Cerca uno strumento o un'operazione IA").pack(anchor="w")
+        ttk.Label(tab, text=localization.tr("Cerca uno strumento o un'operazione IA")).pack(anchor="w")
         query = tk.StringVar(master=tab)
+        self.tool_query = query
         search = ttk.Entry(tab, textvariable=query)
         search.pack(fill="x", pady=(4, 8))
         content = ttk.Frame(tab)
@@ -283,10 +287,10 @@ class HelpCenter:
             info = TOOL_GUIDE.get(name)
             if info:
                 summary, usage, options, requirements = info
-                self.tool_records.append({"category": "Strumenti", "label": name,
-                    "keywords": f"{summary} {usage} {options} {requirements}",
-                    "summary": summary, "usage": usage, "options": options,
-                    "requirements": requirements})
+                self.tool_records.append({"source_category": "Strumenti", "source_label": name,
+                    "source_summary": summary, "source_usage": usage, "source_options": options,
+                    "source_requirements": requirements})
+        self._localize_tool_records()
         self._refresh_list(query, self.tool_list, self.tool_records,
                            lambda item: self._show_tool(item))
         self.tool_list.focus_set()
@@ -294,8 +298,9 @@ class HelpCenter:
 
     def _build_shortcuts(self):
         tab = self.shortcut_tab
-        ttk.Label(tab, text="Cerca tasto, comando o percorso nel menu").pack(anchor="w")
+        ttk.Label(tab, text=localization.tr("Cerca tasto, comando o percorso nel menu")).pack(anchor="w")
         query = tk.StringVar(master=tab)
+        self.shortcut_query = query
         search = ttk.Entry(tab, textvariable=query)
         search.pack(fill="x", pady=(4, 8))
         content = ttk.Frame(tab)
@@ -315,12 +320,46 @@ class HelpCenter:
         self.shortcut_list.configure(yscrollcommand=scroll.set)
         self.shortcut_detail_frame, self.shortcut_detail = _scrollable_text(content)
         self.shortcut_detail_frame.grid(row=0, column=1, sticky="nsew", padx=(8, 0))
-        records = [{"category": "Tasti", "shortcut": key, "label": label,
-                    "menu_path": path, "keywords": f"{key} {label} {path} {detail}",
-                    "detail": detail} for key, label, path, detail in QUICK_SHORTCUTS]
-        self.shortcut_records = records
-        self._refresh_list(query, self.shortcut_list, records,
+        self.shortcut_sources = QUICK_SHORTCUTS
+        self._localize_shortcut_records()
+        self._refresh_list(query, self.shortcut_list, self.shortcut_records,
                            lambda item: self._show_shortcut(item))
+
+    def _localize_tool_records(self):
+        for item in self.tool_records:
+            item["category"] = localization.tr(item["source_category"])
+            item["label"] = localization.tr(item["source_label"])
+            for field in ("summary", "usage", "options", "requirements"):
+                item[field] = localization.tr(item[f"source_{field}"])
+            source_text = " ".join(item[f"source_{field}"] for field in
+                                   ("label", "summary", "usage", "options", "requirements"))
+            display_text = " ".join(item[field] for field in
+                                    ("label", "summary", "usage", "options", "requirements"))
+            item["keywords"] = f"{source_text} {display_text}"
+
+    def _localize_shortcut_records(self):
+        localized = []
+        for key, label, path, detail in self.shortcut_sources:
+            translated_path = " → ".join(localization.tr(part.strip()) for part in path.split("→"))
+            localized.append({
+                "category": localization.tr("Tasti"), "shortcut": key,
+                "label": localization.tr(label), "menu_path": translated_path,
+                "keywords": f"{key} {label} {path} {detail} {translated_path} "
+                            f"{localization.tr(detail)} {localization.tr(label)}",
+                "detail": localization.tr(detail),
+            })
+        self.shortcut_records[:] = localized
+
+    def refresh_language(self):
+        """Refresh custom list and text widgets after the app language changes."""
+        if self.window is None or not self.window.winfo_exists():
+            return
+        self._localize_tool_records()
+        self._localize_shortcut_records()
+        if hasattr(self, "tool_refresh"):
+            self.tool_refresh()
+        if hasattr(self, "shortcut_refresh"):
+            self.shortcut_refresh()
 
     def _refresh_list(self, query, listbox, records, show_item):
         visible = []
@@ -345,6 +384,10 @@ class HelpCenter:
 
         query.trace_add("write", refresh)
         listbox.bind("<<ListboxSelect>>", selected)
+        if listbox is getattr(self, "tool_list", None):
+            self.tool_refresh = refresh
+        elif listbox is getattr(self, "shortcut_list", None):
+            self.shortcut_refresh = refresh
         refresh()
 
     @staticmethod
@@ -352,20 +395,26 @@ class HelpCenter:
         widget.configure(state="normal")
         widget.delete("1.0", "end")
         widget.insert("1.0", content)
+        widget.tag_configure("locale_rtl", justify="right")
+        widget.tag_remove("locale_rtl", "1.0", "end")
+        if localization.is_rtl():
+            widget.tag_add("locale_rtl", "1.0", "end")
         widget.configure(state="disabled")
 
     def _show_tool(self, item):
         if item is None:
-            self._set_text(self.tool_detail, "Nessun risultato. Modifica la ricerca.")
+            self._set_text(self.tool_detail, localization.tr("Nessun risultato. Modifica la ricerca."))
             return
-        content = (f"{item['label']}\n\n{item['summary']}\n\nCOME SI USA\n{item['usage']}\n\n"
-                   f"MODIFICATORI E OPZIONI\n{item['options']}\n\nREQUISITI\n{item['requirements']}")
+        content = (f"{item['label']}\n\n{item['summary']}\n\n{localization.tr('COME SI USA')}\n{item['usage']}\n\n"
+                   f"{localization.tr('MODIFICATORI E OPZIONI')}\n{item['options']}\n\n"
+                   f"{localization.tr('REQUISITI')}\n{item['requirements']}")
         self._set_text(self.tool_detail, content)
 
     def _show_shortcut(self, item):
         if item is None:
-            self._set_text(self.shortcut_detail, "Nessun risultato. Modifica la ricerca.")
+            self._set_text(self.shortcut_detail, localization.tr("Nessun risultato. Modifica la ricerca."))
             return
-        content = (f"{item['shortcut']}\n\nCOMANDO\n{item['label']}\n\n"
-                   f"PERCORSO\n{item['menu_path']}\n\nDETTAGLI\n{item['detail']}")
+        content = (f"{item['shortcut']}\n\n{localization.tr('COMANDO')}\n{item['label']}\n\n"
+                   f"{localization.tr('PERCORSO')}\n{item['menu_path']}\n\n"
+                   f"{localization.tr('DETTAGLI')}\n{item['detail']}")
         self._set_text(self.shortcut_detail, content)

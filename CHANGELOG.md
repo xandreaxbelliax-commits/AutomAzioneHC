@@ -1,5 +1,16 @@
 # Registro cambiamenti
 
+[Italian](CHANGELOG.md) · [English](CHANGELOG_EN.md)
+
+## 0.1.14 · 4 dicembre 2026 · candidata
+
+- Aggiunta la scelta della lingua durante l’installazione e nel menu **Lingua**: italiano, inglese, cinese semplificato, hindi, spagnolo, arabo, francese, bengalese, portoghese brasiliano, indonesiano e urdu.
+- La preferenza viene salvata per l’utente; nomi dei file, livelli e contenuti dei progetti non vengono tradotti.
+- Localizzate anche la guida, le scorciatoie e la palette di ricerca; la ricerca accetta sia il testo italiano sia quello visualizzato.
+- Aggiunto l’allineamento da destra per campi e testi in arabo e urdu.
+- Aggiunta la documentazione GitHub in inglese accanto a quella italiana.
+- La candidata non è ancora una release pubblica: l’installer va provato prima della pubblicazione.
+
 ## 0.1.13 · 3 dicembre 2026
 
 - Aggiunto il pulsante viola **☕ Dona** nella barra delle azioni. Apre una
