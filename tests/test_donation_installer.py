@@ -80,6 +80,15 @@ class InstallerDonationPromptTests(unittest.TestCase):
         self.assertIn('182u 14u 92u 96u', script)
         self.assertIn('LangString DONATION_FOOTER ${LANG_Italian} "Grazie per la collaborazione e goditi il programma."', script)
 
+    def test_bengali_and_urdu_installer_copy_follows_the_selected_app_language(self):
+        script = (ROOT / "packaging" / "AutomAzioneHC.nsi").read_text(encoding="utf-8")
+        self.assertIn('StrCmp $AppLanguageCode "bn" installer_text_bn', script)
+        self.assertIn('StrCmp $AppLanguageCode "ur" installer_text_ur', script)
+        self.assertIn('StrCpy $DonationHeadingText "প্রোগ্রামটি বিনামূল্যে ও ওপেন সোর্স। কফি, দুর্ভাগ্যবশত, নয়।"', script)
+        self.assertIn('StrCpy $DonationHeadingText "یہ پروگرام مفت اور اوپن سورس ہے۔ افسوس، کافی نہیں۔"', script)
+        self.assertIn('StrCpy $DesktopShortcutLabelText "ডেস্কটপ শর্টকাট তৈরি করুন"', script)
+        self.assertIn('StrCpy $DesktopShortcutLabelText "ڈیسک ٹاپ شارٹ کٹ بنائیں"', script)
+
 
 if __name__ == "__main__":
     unittest.main()

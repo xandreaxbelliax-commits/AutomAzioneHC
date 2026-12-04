@@ -5,7 +5,7 @@
 ## 0.1.14 test candidate
 
 - Candidate file: `AutomAzioneHC-Setup-0.1.14.exe` (local build; not published yet).
-- Size: 313,787,919 bytes. SHA-256: `1515D985E1F068E1C792BCDE5051D18DBC0744E49EBA8CD408C07E293F3D3692`.
+- Size: 313,791,597 bytes. SHA-256: `13C82255211898A8C78692EC8B22313637D78AAA4B4C2D19B8A075194AAE08C4`.
 - Version 0.1.13 remains the latest public release until this candidate has been tested and approved.
 - The installer includes the application and license notices, but not AI models or optional engines. They are downloaded from the app only after an explicit request.
 
@@ -31,4 +31,4 @@
 
 ## Verification and limits
 
-The 0.1.14 source build and installer completed, and all 351 automated tests passed. This candidate was not installed on a clean Windows profile during preparation; installation, file associations, upgrade and uninstall still need to be checked before publication. Generative image creation and structural editing have not been thoroughly tested. Not every optional component download and inference path was exercised end to end.
+The 0.1.14 source build and installer completed, and all 352 automated tests passed. This candidate was not installed on a clean Windows profile during preparation; installation, file associations, upgrade and uninstall still need to be checked before publication. Generative image creation and structural editing have not been thoroughly tested. Not every optional component download and inference path was exercised end to end.

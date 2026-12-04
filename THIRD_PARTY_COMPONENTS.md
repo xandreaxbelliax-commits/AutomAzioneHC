@@ -4,9 +4,9 @@
 
 Aggiornato per la candidata AutomAzioneHC 0.1.14. Questo inventario riassume librerie incluse, strumenti e modelli scaricabili dall’app, fonti, licenze e attribuzioni note. I componenti e i modelli esterni mantengono le proprie condizioni, separate dalla GPL del codice AutomAzioneHC. Verificare sempre i termini della fonte collegata prima dell’uso.
 
-La candidata 0.1.14 è stata compilata con CPython ufficiale 3.12 x64 e NSIS 3.13; l’installer è di 313.787.919 byte e ha SHA-256 `1515D985E1F068E1C792BCDE5051D18DBC0744E49EBA8CD408C07E293F3D3692`. Include il QR per la finestra Dona; non include modelli IA o motori opzionali, che l’app scarica solo dopo una richiesta esplicita mostrando fonte e licenza nel gestore.
+La candidata 0.1.14 è stata compilata con CPython ufficiale 3.12 x64 e NSIS 3.13; l’installer è di 313.791.597 byte e ha SHA-256 `13C82255211898A8C78692EC8B22313637D78AAA4B4C2D19B8A075194AAE08C4`. Include il QR per la finestra Dona; non include modelli IA o motori opzionali, che l’app scarica solo dopo una richiesta esplicita mostrando fonte e licenza nel gestore.
 
-La suite automatica della variante release è passata (351 test). I flussi generativi non sono stati testati a fondo e l’interfaccia mostra un avviso dedicato. Le righe di catalogo descrivono licenze e verifiche del pacchetto/fonte; non implicano che ogni download o inferenza sia stato collaudato end-to-end.
+La suite automatica della variante release è passata (352 test). I flussi generativi non sono stati testati a fondo e l’interfaccia mostra un avviso dedicato. Le righe di catalogo descrivono licenze e verifiche del pacchetto/fonte; non implicano che ogni download o inferenza sia stato collaudato end-to-end.
 ## Runtime e librerie Python
 
 Le dipendenze sono fissate per Windows x64/Python 3.12 nei lock runtime; PyTorch CPU usa un indice separato. Le licenze delle distribuzioni effettivamente incluse vengono raccolte in `THIRD_PARTY_NOTICES.md`.
@@ -89,6 +89,6 @@ Non aggiungere link di donazione inventati o generici. Il gestore mostra il [Git
 
 - La build PyInstaller/NSIS è stata completata; il controllo del bundle esclude i pesi dei modelli e i binari non redistribuiti.
 - Il programma genera `THIRD_PARTY_NOTICES.md` dai pacchetti inclusi e aggiunge le licenze versionate necessarie per le dipendenze senza file di licenza nel wheel.
-- La candidata 0.1.14 ha superato 351 test automatici e i controlli PyInstaller/NSIS. Il setup non è stato reinstallato su un profilo Windows pulito durante questa preparazione; installazione, associazioni, aggiornamento e disinstallazione vanno verificati prima della pubblicazione.
+- La candidata 0.1.14 ha superato 352 test automatici e i controlli PyInstaller/NSIS. Il setup non è stato reinstallato su un profilo Windows pulito durante questa preparazione; installazione, associazioni, aggiornamento e disinstallazione vanno verificati prima della pubblicazione.
 - I download e le inferenze end-to-end dei componenti non sono stati provati tutti con questa build. Real-ESRGAN NCNN Vulkan mostra un avviso perché i termini commerciali dei pesi non risultano chiariti dalla licenza del motore.
 - Le funzioni di generazione e modifica strutturale con IA non sono state testate a fondo; il programma lo comunica all’utente.

@@ -43,13 +43,17 @@ Var DonationQrControl
 Var DonationQrHandle
 Var DonationLink
 Var DonationHeading
+Var DonationHeadingText
 Var DonationHeadingFont
 Var DonationBody
+Var DonationBodyText
 Var DonationBodyFont
 Var DonationLinkFont
 Var DonationFooter
+Var DonationFooterText
 Var AppLanguageCombo
 Var AppLanguageCode
+Var DesktopShortcutLabelText
 Page custom AppLanguagePageShow AppLanguagePageLeave
 Page custom DonationPageShow DonationPageLeave
 !define MUI_PAGE_HEADER_TEXT "GPL-3.0-or-later"
@@ -170,13 +174,21 @@ Function DonationPageShow
     Abort
   ${EndIf}
 
-  nsDialogs::CreateControl STATIC "${DEFAULT_STYLES}|${SS_CENTER}|${SS_NOTIFY}" 0x0 8u 5u 299u 20u "$(DONATION_HEADING)"
+  Call LoadLocalizedInstallerText
+
+  nsDialogs::CreateControl STATIC "${DEFAULT_STYLES}|${SS_CENTER}|${SS_NOTIFY}" 0x0 8u 5u 299u 20u "$DonationHeadingText"
   Pop $DonationHeading
   CreateFont $DonationHeadingFont "Segoe UI" 11 700
   SendMessage $DonationHeading ${WM_SETFONT} $DonationHeadingFont 1
   SetCtlColors $DonationHeading "800080" "transparent"
 
-  ${NSD_CreateLabel} 8u 28u 164u 108u "$(DONATION_BODY)"
+  StrCmp $AppLanguageCode "ar" donation_body_rtl
+  StrCmp $AppLanguageCode "ur" donation_body_rtl
+  ${NSD_CreateLabel} 8u 28u 164u 108u "$DonationBodyText"
+  Goto donation_body_created
+donation_body_rtl:
+  nsDialogs::CreateControl STATIC "${DEFAULT_STYLES}|${SS_RIGHT}" 0x0 8u 28u 164u 108u "$DonationBodyText"
+donation_body_created:
   Pop $DonationBody
   CreateFont $DonationBodyFont "Segoe UI" 9 700
   SendMessage $DonationBody ${WM_SETFONT} $DonationBodyFont 1
@@ -193,7 +205,7 @@ Function DonationPageShow
   SetCtlColors $DonationLink "1E5AA8" "transparent"
   ${NSD_OnClick} $DonationLink DonationLinkClicked
 
-  nsDialogs::CreateControl STATIC "${DEFAULT_STYLES}|${SS_CENTER}" 0x0 8u 127u 299u 12u "$(DONATION_FOOTER)"
+  nsDialogs::CreateControl STATIC "${DEFAULT_STYLES}|${SS_CENTER}" 0x0 8u 127u 299u 12u "$DonationFooterText"
   Pop $DonationFooter
   SendMessage $DonationFooter ${WM_SETFONT} $DonationBodyFont 1
   SetCtlColors $DonationFooter "1E5AA8" "transparent"
@@ -203,6 +215,28 @@ FunctionEnd
 
 Function DonationLinkClicked
   ExecShell "open" "https://paypal.me/6Sh6in6"
+FunctionEnd
+
+Function LoadLocalizedInstallerText
+  StrCpy $DonationHeadingText "$(DONATION_HEADING)"
+  StrCpy $DonationBodyText "$(DONATION_BODY)"
+  StrCpy $DonationFooterText "$(DONATION_FOOTER)"
+  StrCpy $DesktopShortcutLabelText "$(DESKTOP_SHORTCUT_LABEL)"
+  StrCmp $AppLanguageCode "bn" installer_text_bn
+  StrCmp $AppLanguageCode "ur" installer_text_ur
+  Return
+installer_text_bn:
+  StrCpy $DonationHeadingText "প্রোগ্রামটি বিনামূল্যে ও ওপেন সোর্স। কফি, দুর্ভাগ্যবশত, নয়।"
+  StrCpy $DonationBodyText "AutomAzioneHC আপনার$\r$\nকয়েকটি ক্লিক বাঁচালে বা$\r$\nমাউস ধর্মঘট করলে সাহায্য করলে,$\r$\nআপনি উন্নয়ন ও রক্ষণাবেক্ষণে$\r$\nসহায়তা করতে পারেন। অল্প অর্থও$\r$\nপার্থক্য গড়ে।$\r$\n$\r$\nঅনুদান ঐচ্ছিক: অনুদান ছাড়াই$\r$\nচালিয়ে যেতে Next চাপুন।$\r$\nকোনো পেওয়াল বা সাইবারপাঙ্ক$\r$\nজবরদস্তি নেই।"
+  StrCpy $DonationFooterText "সহযোগিতার জন্য ধন্যবাদ, প্রোগ্রামটি উপভোগ করুন।"
+  StrCpy $DesktopShortcutLabelText "ডেস্কটপ শর্টকাট তৈরি করুন"
+  Return
+installer_text_ur:
+  StrCpy $DonationHeadingText "یہ پروگرام مفت اور اوپن سورس ہے۔ افسوس، کافی نہیں۔"
+  StrCpy $DonationBodyText "اگر AutomAzioneHC آپ کے$\r$\nچند کلکس بچاتا ہے یا ماؤس کی$\r$\nہڑتال کے دوران مدد دیتا ہے، تو$\r$\nآپ اس کی ترقی اور دیکھ بھال میں$\r$\nتعاون کر سکتے ہیں۔ تھوڑی سی$\r$\nرقم بھی فرق ڈالتی ہے۔$\r$\n$\r$\nعطیہ اختیاری ہے: بغیر عطیہ$\r$\nجاری رکھنے کے لیے اگلا دبائیں۔$\r$\nنہ کوئی پے وال، نہ سائبرپنک$\r$\nبھتہ۔"
+  StrCpy $DonationFooterText "تعاون کا شکریہ، پروگرام سے لطف اٹھائیں۔"
+  StrCpy $DesktopShortcutLabelText "ڈیسک ٹاپ شارٹ کٹ بنائیں"
+  Return
 FunctionEnd
 
 Function DonationPageLeave
@@ -221,7 +255,8 @@ directory_path_accepted:
 FunctionEnd
 
 Function FinishPageShow
-  ${NSD_CreateCheckbox} 120u 110u 195u 12u "$(DESKTOP_SHORTCUT_LABEL)"
+  Call LoadLocalizedInstallerText
+  ${NSD_CreateCheckbox} 120u 110u 195u 12u "$DesktopShortcutLabelText"
   Pop $DesktopShortcutCheckbox
   ClearErrors
   ReadRegDWORD $0 HKCU "Software\AutomAzioneHC\Install" "DesktopShortcut"

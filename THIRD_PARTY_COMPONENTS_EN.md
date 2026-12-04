@@ -4,9 +4,9 @@
 
 Updated for the AutomAzioneHC 0.1.14 test candidate. This inventory summarizes bundled libraries, tools, engines and models that the app can download, along with their sources, licenses and known attributions. External components and models have their own terms, separate from AutomAzioneHC's GPL license. Check the linked source terms before using them.
 
-The 0.1.14 test installer was built with official CPython 3.12 x64 and NSIS 3.13. It is 313,787,919 bytes (SHA-256 `1515D985E1F068E1C792BCDE5051D18DBC0744E49EBA8CD408C07E293F3D3692`). It includes the QR code used by the Donate window. AI models and optional engines are not bundled; the app downloads them only after an explicit request and displays their source and license in the component manager.
+The 0.1.14 test installer was built with official CPython 3.12 x64 and NSIS 3.13. It is 313,791,597 bytes (SHA-256 `13C82255211898A8C78692EC8B22313637D78AAA4B4C2D19B8A075194AAE08C4`). It includes the QR code used by the Donate window. AI models and optional engines are not bundled; the app downloads them only after an explicit request and displays their source and license in the component manager.
 
-All 351 automated tests for the release variant passed. Generative workflows have not been thoroughly tested; the interface displays a warning. The catalog records license and source/package checks, but does not mean every download and inference path was tested end to end.
+All 352 automated tests for the release variant passed. Generative workflows have not been thoroughly tested; the interface displays a warning. The catalog records license and source/package checks, but does not mean every download and inference path was tested end to end.
 ## Python runtimes and libraries
 
 Dependencies are fixed for Windows x64/Python 3.12 in runtime locks; PyTorch CPU uses a separate index. The licenses of the actual included distributions are collected in `THIRD_PARTY_NOTICES.md`.
@@ -89,6 +89,6 @@ Don't add made-up or generic donation links. The manager shows the [InSPyReNet o
 
 - The PyInstaller/NSIS build is complete; the bundle check excludes model weights and non-redistributed binaries.
 - The program generates `THIRD_PARTY_NOTICES.md` from the included packages and adds the necessary versioned licenses for dependencies without license files in the wheel.
-- The 0.1.14 candidate passed all 351 automated tests and completed its PyInstaller and NSIS builds. It was not installed on a clean Windows profile; installation, file associations, upgrade and uninstall still need to be verified before publication.
+- The 0.1.14 candidate passed all 352 automated tests and completed its PyInstaller and NSIS builds. It was not installed on a clean Windows profile; installation, file associations, upgrade and uninstall still need to be verified before publication.
 - End-to-end component downloads and inferences were not all tested with this build. Real-ESRGAN NCNN Vulkan shows a warning because the commercial terms of the weights are not clarified by the engine license.
 - AI structural generation and editing functions have not been thoroughly tested; the program communicates this to the user.
