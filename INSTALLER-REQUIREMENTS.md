@@ -2,10 +2,10 @@
 
 [Italiano](INSTALLER-REQUIREMENTS.md) · [English](INSTALLER-REQUIREMENTS_EN.md)
 
-## Candidata 0.1.14
+## Candidata 0.1.15
 
-- File candidato: `AutomAzioneHC-Setup-0.1.14.exe` (build locale; non ancora pubblicata).
-- Dimensione: 313.791.597 byte. SHA-256: `13C82255211898A8C78692EC8B22313637D78AAA4B4C2D19B8A075194AAE08C4`.
+- File candidato: `AutomAzioneHC-Setup-0.1.15.exe` (build locale; non ancora pubblicata).
+- Dimensione: 313.795.715 byte. SHA-256: `F108F0CE49D3182ED9BFC43F5827488753FB42074CE0DB2495D469FB3ED10DF3`.
 - La release pubblica più recente resta la 0.1.13 fino al test e all’approvazione di questa candidata.
 - Il pacchetto include l’app e gli avvisi di licenza, ma non include modelli IA o motori opzionali. Questi si scaricano dal programma solo dopo una scelta esplicita.
 
@@ -31,7 +31,7 @@
 ## Verifiche e limiti
 
 - Controllo statico della sintassi dei moduli modificati completato.
-- Suite automatica completata: 352 test passati. Build PyInstaller e installer NSIS 3.13 completati.
+- Suite automatica completata: 355 test passati. Build PyInstaller e installer NSIS 3.13 completati.
 - Questa build non è stata installata di nuovo su un profilo Windows pulito durante la preparazione del rilascio; apertura, aggiornamento e disinstallazione vanno verificati sul pacchetto pubblicato.
 - Le funzioni di generazione e modifica strutturale con IA non sono state testate a fondo; il programma mostra un avviso nelle rispettive finestre.
 - Il download e l’inferenza end-to-end di ogni componente opzionale non sono stati verificati con questo installer. Prima di usarli, consultare le fonti e le licenze nel file `THIRD_PARTY_COMPONENTS.md`.

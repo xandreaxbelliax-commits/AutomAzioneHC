@@ -2,6 +2,7 @@
 import tkinter as tk
 from tkinter import ttk,simpledialog
 from redo import capture, restore
+from localization import tr
 
 
 def state_key(app):
@@ -114,7 +115,7 @@ class EditHistory:
         if self.listbox is not None and self.listbox.winfo_exists():
             self.listbox.delete(0,'end')
             for i,(_,label,_) in enumerate(self.states):
-                self.listbox.insert('end',('▶ ' if i==self.index else '   ')+f'{i+1}. {label}')
+                self.listbox.insert('end',('▶ ' if i==self.index else '   ')+f'{i+1}. {tr(label)}')
                 if i>self.index:self.listbox.itemconfigure(i,foreground='#888888')
             if self.index>=0:
                 self.listbox.selection_clear(0,'end');self.listbox.selection_set(self.index);self.listbox.see(self.index)
@@ -136,7 +137,7 @@ class EditHistory:
             restore(self.app,self.states[index][2])
             self.app._redo_states=[]
             self.index=index
-            self.app.status.set('Storia: '+self.states[index][1])
+            self.app.status.set(tr('Storia')+': '+tr(self.states[index][1]))
         finally:self.restoring=False
         self.refresh()
 

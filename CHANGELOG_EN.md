@@ -2,6 +2,12 @@
 
 [Italian](CHANGELOG.md) · [English](CHANGELOG_EN.md)
 
+## 0.1.15 · December 4, 2026 · test candidate
+
+- Completed localization of history entries, image-folder lists, file-dialog filters and text drawn on the canvas.
+- Changing the app language also updates existing canvas labels; user file names, layer names and project content remain unchanged.
+- This candidate is not a public release. Test the installer before publication.
+
 ## 0.1.14 · December 4, 2026 · test candidate
 
 - Added language selection during setup and from the **Language** menu: Italian, English, Simplified Chinese, Hindi, Spanish, Arabic, French, Bengali, Brazilian Portuguese, Indonesian and Urdu.

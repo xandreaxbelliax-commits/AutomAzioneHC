@@ -9,6 +9,7 @@ from video_tools import _atomic_png
 from editor import Document,Layer,MAX_PIXELS
 from engine import load_image
 from app_paths import cache_dir
+from localization import tr
 
 class FolderBatchUI:
     def build_folder_upscale_controls(self,panel):
@@ -180,7 +181,7 @@ class FolderBatchUI:
         self.stash_folder_review();self.folder_review=None;self.folder_review_owner=None
         self.folder_document=None;self.folder_document_key=None;self.folder_layer_ids={}
         self.folder_result=None;self.folder_resume=None;self.folder_list.delete(0,'end')
-        for index,source in enumerate(self.folder_files):self.folder_list.insert('end',f'Livello {index+1} · {source.relative_to(self.folder_input.get())}')
+        for index,source in enumerate(self.folder_files):self.folder_list.insert('end',f'{tr("Livello")} {index+1} · {source.relative_to(self.folder_input.get())}')
         self.folder_label.set(f'{len(self.folder_files)} immagini caricate come livelli. Scegli i passaggi e premi Avvia automazione cartella.')
         self.folder_frame_label.set('Nessun livello')
         try:self.load_folder_layers()
@@ -227,7 +228,7 @@ class FolderBatchUI:
         done=set(result['done'])
         for i,path in enumerate(result['files']):
             state='Controllo' if self.folder_review is not None and (Path(result['folder'])/'selezioni'/f'{i:08d}.png').exists() else ('OK' if i in done else ('ERRORE' if str(i) in result['failed'] else 'In attesa'))
-            self.folder_list.insert('end',f'[{state}] Livello {i+1} · {Path(path).name}')
+            self.folder_list.insert('end',f'[{tr(state)}] {tr("Livello")} {i+1} · {Path(path).name}')
         self.folder_label.set(f"{len(done)}/{len(result['files'])} immagini pronte • {len(result['failed'])} errori"+(' • interrotto' if result.get('cancelled') else '')+f"\n{result['folder']}")
         self.status.set(self.folder_label.get());self.panels.select(self.panel_tabs['Cartella'])
         if self.folder_review is not None:

@@ -344,6 +344,100 @@ for _catalog in _CORE.values():
 for _locale, _entries in _GENERATED_CATALOG.items():
     _CORE.setdefault(_locale, {}).update(_entries)
 
+# Fixed choice labels used by comboboxes. These are stored in Italian by the
+# editor and translated only for display. Unknown model and user-defined names
+# remain unchanged.
+_COMBO_VALUE_TRANSLATIONS = {
+    "Aggiungi +": ("Add +", "Añadir +", "Ajouter +", "Adicionar +", "Tambahkan +", "添加 +", "जोड़ें +", "إضافة +", "যোগ করুন +", "شامل کریں +"),
+    "Alto": ("High", "Alto", "Élevé", "Alto", "Tinggi", "高", "उच्च", "مرتفع", "উচ্চ", "بلند"),
+    "Auto": ("Auto", "Auto", "Auto", "Auto", "Otomatis", "自动", "स्वचालित", "تلقائي", "স্বয়ংক্রিয়", "خودکار"),
+    "Auto simile al bordo": ("Edge-like Auto", "Auto similar al borde", "Auto similaire au bord", "Auto semelhante à borda", "Otomatis mirip tepi", "类似边缘的自动模式", "किनारे जैसा ऑटो", "تلقائي مشابه للحافة", "প্রান্তের মতো স্বয়ংক্রিয়", "کنارے جیسا خودکار"),
+    "Automatica": ("Automatic", "Automática", "Automatique", "Automática", "Otomatis", "自动", "स्वचालित", "تلقائي", "স্বয়ংক্রিয়", "خودکار"),
+    "Automatico": ("Automatic", "Automático", "Automatique", "Automático", "Otomatis", "自动", "स्वचालित", "تلقائي", "স্বয়ংক্রিয়", "خودکار"),
+    "Bianco": ("White", "Blanco", "Blanc", "Branco", "Putih", "白色", "सफेद", "أبيض", "সাদা", "سفید"),
+    "Diamante": ("Diamond", "Diamante", "Diamant", "Diamante", "Berlian", "菱形", "हीरा", "ماسة", "হীরা", "ہیرا"),
+    "Fondo scuro": ("Dark background", "Fondo oscuro", "Fond sombre", "Fundo escuro", "Latar gelap", "深色背景", "गहरा पृष्ठभूमि", "خلفية داكنة", "গাঢ় পটভূমি", "گہرا پس منظر"),
+    "GPU NVIDIA": ("NVIDIA GPU", "GPU NVIDIA", "GPU NVIDIA", "GPU NVIDIA", "GPU NVIDIA", "NVIDIA GPU", "NVIDIA GPU", "وحدة معالجة رسومات NVIDIA", "NVIDIA GPU", "NVIDIA GPU"),
+    "Gonfia (Bloat)": ("Inflate (Bloat)", "Inflar (Bloat)", "Gonfler (Bloat)", "Inflar (Bloat)", "Menggembungkan (Bloat)", "膨胀（Bloat）", "फुलाएँ (Bloat)", "انتفاخ (Bloat)", "ফুলিয়ে দিন (Bloat)", "پھلائیں (Bloat)"),
+    "Graduale": ("Soft", "Suave", "Progressif", "Suave", "Lembut", "柔和", "नरम", "ناعم", "নরম", "نرم"),
+    "Grandi": ("Large", "Grandes", "Grands", "Grandes", "Besar", "大", "बड़े", "كبيرة", "বড়", "بڑے"),
+    "JPEG su bianco": ("JPEG on white", "JPEG sobre blanco", "JPEG sur fond blanc", "JPEG com fundo branco", "JPEG dengan latar putih", "白底 JPEG", "सफेद पृष्ठभूमि पर JPEG", "JPEG على خلفية بيضاء", "সাদা পটভূমিতে JPEG", "سفید پس منظر پر JPEG"),
+    "Leviga": ("Smooth", "Suavizar", "Lisser", "Suavizar", "Haluskan", "平滑", "मुलायम करें", "تنعيم", "মসৃণ করুন", "ہموار کریں"),
+    "Maschera": ("Mask", "Máscara", "Masque", "Máscara", "Masker", "蒙版", "मास्क", "قناع", "মাস্ক", "ماسک"),
+    "Maschera IA": ("AI Mask", "Máscara de IA", "Masque IA", "Máscara de IA", "Masker AI", "AI 蒙版", "AI मास्क", "قناع الذكاء الاصطناعي", "AI মাস্ক", "AI ماسک"),
+    "Molto alto": ("Very high", "Muy alto", "Très élevé", "Muito alto", "Sangat tinggi", "很高", "बहुत उच्च", "مرتفع جدًا", "খুব উচ্চ", "بہت بلند"),
+    "Navier–Stokes · linee e sfumature": ("Navier–Stokes · lines and gradients", "Navier–Stokes · líneas y degradados", "Navier–Stokes · lignes et dégradés", "Navier–Stokes · linhas e gradientes", "Navier–Stokes · garis dan gradasi", "Navier–Stokes · 线条与渐变", "Navier–Stokes · रेखाएँ और ग्रेडिएंट", "Navier–Stokes · خطوط وتدرجات", "Navier–Stokes · রেখা ও গ্রেডিয়েন্ট", "Navier–Stokes · لکیریں اور گریڈینٹس"),
+    "Nessuno": ("None", "Ninguno", "Aucun", "Nenhum", "Tidak ada", "无", "कोई नहीं", "لا شيء", "কোনোটিই নয়", "کوئی نہیں"),
+    "Netto": ("Hard", "Duro", "Net", "Nítido", "Keras", "硬边", "सख्त", "حاد", "শক্ত", "سخت"),
+    "Normali": ("Normal", "Normales", "Normaux", "Normais", "Normal", "普通", "सामान्य", "عادي", "স্বাভাবিক", "عام"),
+    "Nuova selezione": ("New Selection", "Nueva selección", "Nouvelle sélection", "Nova seleção", "Seleksi Baru", "新建选区", "नया चयन", "تحديد جديد", "নতুন নির্বাচন", "نیا انتخاب"),
+    "PNG su bianco": ("PNG on white", "PNG sobre blanco", "PNG sur fond blanc", "PNG com fundo branco", "PNG dengan latar putih", "白底 PNG", "सफेद पृष्ठभूमि पर PNG", "PNG على خلفية بيضاء", "সাদা পটভূমিতে PNG", "سفید پس منظر پر PNG"),
+    "PNG trasparente": ("Transparent PNG", "PNG transparente", "PNG transparent", "PNG transparente", "PNG transparan", "透明 PNG", "पारदर्शी PNG", "PNG شفاف", "স্বচ্ছ PNG", "شفاف PNG"),
+    "PatchMatch": ("PatchMatch", "PatchMatch", "PatchMatch", "PatchMatch", "PatchMatch", "PatchMatch", "PatchMatch", "PatchMatch", "PatchMatch", "PatchMatch"),
+    "Personalizzata": ("Custom", "Personalizada", "Personnalisée", "Personalizada", "Kustom", "自定义", "कस्टम", "مخصص", "কাস্টম", "حسبِ ضرورت"),
+    "Piccoli": ("Small", "Pequeños", "Petits", "Pequenos", "Kecil", "小", "छोटे", "صغيرة", "ছোট", "چھوٹے"),
+    "Predefinito": ("Default", "Predeterminado", "Par défaut", "Padrão", "Default", "默认", "डिफ़ॉल्ट", "افتراضي", "ডিফল্ট", "طے شدہ"),
+    "Processore": ("Processor", "Procesador", "Processeur", "Processador", "Prosesor", "处理器", "प्रोसेसर", "المعالج", "প্রসেসর", "پروسیسر"),
+    "Quadrata": ("Square", "Cuadrada", "Carrée", "Quadrada", "Persegi", "正方形", "वर्गाकार", "مربع", "বর্গাকার", "مربع"),
+    "Rettangolare": ("Rectangular", "Rectangular", "Rectangulaire", "Retangular", "Persegi panjang", "矩形", "आयताकार", "مستطيل", "আয়তাকার", "مستطیل"),
+    "Ricostruisci": ("Reconstruct", "Reconstruir", "Reconstruire", "Reconstruir", "Rekonstruksi", "重建", "पुनर्निर्माण", "إعادة البناء", "পুনর্গঠন", "دوبارہ بنائیں"),
+    "Riempimento contestuale": ("Content-Aware Fill", "Relleno según el contenido", "Remplissage d’après le contenu", "Preenchimento sensível ao conteúdo", "Isi sesuai konten", "内容识别填充", "सामग्री के आधार पर भरें", "تعبئة حسب المحتوى", "বিষয়বস্তু অনুযায়ী পূরণ", "مواد کے مطابق بھریں"),
+    "Rotonda": ("Round", "Redonda", "Ronde", "Redonda", "Bulat", "圆形", "गोल", "مستدير", "গোলাকার", "گول"),
+    "Ruota antioraria": ("Rotate Counterclockwise", "Girar en sentido antihorario", "Rotation antihoraire", "Girar no sentido anti-horário", "Putar berlawanan arah jarum jam", "逆时针旋转", "वामावर्त घुमाएँ", "تدوير عكس عقارب الساعة", "ঘড়ির কাঁটার বিপরীতে ঘোরান", "گھڑی کی مخالف سمت گھمائیں"),
+    "Ruota oraria": ("Rotate Clockwise", "Girar en sentido horario", "Rotation horaire", "Girar no sentido horário", "Putar searah jarum jam", "顺时针旋转", "दक्षिणावर्त घुमाएँ", "تدوير مع عقارب الساعة", "ঘড়ির কাঁটার দিকে ঘোরান", "گھڑی کی سمت گھمائیں"),
+    "Sgonfia (Pucker)": ("Pucker (Pucker)", "Contraer (Pucker)", "Resserrer (Pucker)", "Contrair (Pucker)", "Kempiskan (Pucker)", "收缩（Pucker）", "सिकोड़ें (Pucker)", "تصغير (Pucker)", "সঙ্কুচিত করুন (Pucker)", "سکیڑیں (Pucker)"),
+    "Sostituisci selezione": ("Replace Selection", "Reemplazar selección", "Remplacer la sélection", "Substituir seleção", "Ganti Seleksi", "替换选区", "चयन बदलें", "استبدال التحديد", "নির্বাচন প্রতিস্থাপন", "انتخاب بدلیں"),
+    "Sottrai dalla selezione": ("Subtract from Selection", "Restar de la selección", "Soustraire de la sélection", "Subtrair da seleção", "Kurangi dari Seleksi", "从选区中减去", "चयन से घटाएँ", "طرح من التحديد", "নির্বাচন থেকে বাদ দিন", "انتخاب سے منہا کریں"),
+    "Sottrai −": ("Subtract −", "Restar −", "Soustraire −", "Subtrair −", "Kurangi −", "减去 −", "घटाएँ −", "طرح −", "বাদ দিন −", "منہا کریں −"),
+    "Spingi": ("Push", "Empujar", "Pousser", "Empurrar", "Dorong", "推动", "धकेलें", "دفع", "ঠেলুন", "دھکیلیں"),
+    "Standard": ("Standard", "Estándar", "Standard", "Padrão", "Standar", "标准", "मानक", "قياسي", "মানক", "معیاری"),
+    "Superfici uniformi": ("Uniform surfaces", "Superficies uniformes", "Surfaces uniformes", "Superfícies uniformes", "Permukaan seragam", "均匀表面", "समतल सतहें", "أسطح موحدة", "সমতল পৃষ্ঠ", "یکساں سطحیں"),
+    "Texture e dettagli": ("Texture and Details", "Texturas y detalles", "Textures et détails", "Texturas e detalhes", "Tekstur dan Detail", "纹理与细节", "बनावट और विवरण", "مواد وتفاصيل", "টেক্সচার ও বিস্তারিত", "ساخت اور تفصیلات"),
+}
+for _phrase, _translations in _COMBO_VALUE_TRANSLATIONS.items():
+    if len(_translations) != len(_LOCALE_ORDER):
+        raise ValueError(f"Bad combo localization row: {_phrase}")
+    for _locale, _translated in zip(_LOCALE_ORDER, _translations):
+        _CORE.setdefault(_locale, {})[_phrase] = _translated
+
+# Labels rendered outside ordinary Tk widgets (history lists, folder-frame
+# rows and native file dialogs) still need presentation-only translations.
+_AUXILIARY_UI_TRANSLATIONS = {
+    "Documento aperto": ("Document opened", "Documento abierto", "Document ouvert", "Documento aberto", "Dokumen dibuka", "文档已打开", "दस्तावेज़ खोला गया", "تم فتح المستند", "নথি খোলা হয়েছে", "دستاویز کھولا گیا"),
+    "Modifica selezione": ("Edit selection", "Editar selección", "Modifier la sélection", "Editar seleção", "Edit seleksi", "编辑选区", "चयन संपादित करें", "تعديل التحديد", "নির্বাচন সম্পাদনা", "انتخاب میں ترمیم"),
+    "Ritaglio / ridimensionamento": ("Crop / resize", "Recorte / cambio de tamaño", "Recadrage / redimensionnement", "Corte / redimensionamento", "Pangkas / ubah ukuran", "裁剪 / 调整大小", "क्रॉप / आकार बदलें", "قص / تغيير الحجم", "ক্রপ / আকার পরিবর্তন", "تراشنا / سائز تبدیل کرنا"),
+    "Elimina / unisci livelli": ("Delete / merge layers", "Eliminar / combinar capas", "Supprimer / fusionner les calques", "Excluir / mesclar camadas", "Hapus / gabungkan lapisan", "删除 / 合并图层", "परतें हटाएँ / मिलाएँ", "حذف / دمج الطبقات", "স্তর মুছুন / মার্জ করুন", "تہہ حذف / ضم کریں"),
+    "Modifica livello / pixel": ("Edit layer / pixels", "Editar capa / píxeles", "Modifier le calque / les pixels", "Editar camada / pixels", "Edit lapisan / piksel", "编辑图层 / 像素", "परत / पिक्सेल संपादित करें", "تعديل الطبقة / وحدات البكسل", "স্তর / পিক্সেল সম্পাদনা", "تہہ / پکسل میں ترمیم"),
+    "Modifica fotogrammi": ("Edit frames", "Editar fotogramas", "Modifier les images", "Editar quadros", "Edit frame", "编辑帧", "फ़्रेम संपादित करें", "تعديل الإطارات", "ফ্রেম সম্পাদনা", "فریم میں ترمیم"),
+    "Cambia livello attivo": ("Change active layer", "Cambiar capa activa", "Changer de calque actif", "Mudar camada ativa", "Ubah lapisan aktif", "更改活动图层", "सक्रिय परत बदलें", "تغيير الطبقة النشطة", "সক্রিয় স্তর পরিবর্তন", "فعال تہہ بدلیں"),
+    "Livello": ("Layer", "Capa", "Calque", "Camada", "Lapisan", "图层", "परत", "طبقة", "স্তর", "تہہ"),
+    "Controllo": ("Review", "Revisión", "Vérification", "Revisão", "Tinjauan", "检查", "समीक्षा", "مراجعة", "পর্যালোচনা", "جائزہ"),
+    "In attesa": ("Waiting", "En espera", "En attente", "Aguardando", "Menunggu", "等待中", "प्रतीक्षा में", "قيد الانتظار", "অপেক্ষমাণ", "زیرِ انتظار"),
+    "ERRORE": ("ERROR", "ERROR", "ERREUR", "ERRO", "ERROR", "错误", "त्रुटि", "خطأ", "ত্রুটি", "خرابی"),
+    "Tutti i file": ("All files", "Todos los archivos", "Tous les fichiers", "Todos os arquivos", "Semua file", "所有文件", "सभी फ़ाइलें", "كل الملفات", "সব ফাইল", "تمام فائلیں"),
+    "Immagini e progetti": ("Images and projects", "Imágenes y proyectos", "Images et projets", "Imagens e projetos", "Gambar dan proyek", "图像和项目", "छवियाँ और प्रोजेक्ट", "الصور والمشاريع", "ছবি ও প্রকল্প", "تصاویر اور پروجیکٹس"),
+    "Immagini": ("Images", "Imágenes", "Images", "Imagens", "Gambar", "图像", "छवियाँ", "الصور", "ছবি", "تصاویر"),
+    "Tutti": ("All", "Todos", "Tous", "Todos", "Semua", "全部", "सभी", "الكل", "সব", "تمام"),
+    "Nessun aggancio": ("No snap", "Sin ajuste", "Aucun repère", "Sem encaixe", "Tanpa panduan", "未吸附", "कोई स्नैप नहीं", "لا يوجد انجذاب", "কোনো স্ন্যাপ নেই", "کوئی اسنیپ نہیں"),
+    "Storia": ("History", "Historial", "Historique", "Histórico", "Riwayat", "历史", "इतिहास", "السجل", "ইতিহাস", "تاریخچہ"),
+}
+for _phrase, _translations in _AUXILIARY_UI_TRANSLATIONS.items():
+    if len(_translations) != len(_LOCALE_ORDER):
+        raise ValueError(f"Bad auxiliary localization row: {_phrase}")
+    for _locale, _translated in zip(_LOCALE_ORDER, _translations):
+        _CORE.setdefault(_locale, {})[_phrase] = _translated
+
+# This text is assembled into a history-list entry, not passed through a Tk
+# text widget. Keep its dynamic point count while localizing the fixed words.
+_LASSO_HISTORY_TRANSLATIONS = {
+    "en": "Lasso: {0} points", "es": "Lazo: {0} puntos", "fr": "Lasso : {0} points",
+    "pt-BR": "Laço: {0} pontos", "id": "Lasso: {0} titik", "zh-CN": "套索：{0} 个点",
+    "hi": "लासो: {0} बिंदु", "ar": "اللاسو: {0} نقاط", "bn": "ল্যাসো: {0}টি পয়েন্ট",
+    "ur": "لیسو: {0} پوائنٹس",
+}
+for _locale, _translated in _LASSO_HISTORY_TRANSLATIONS.items():
+    _DYNAMIC_CATALOG.setdefault(_locale, {})["Laccio: {0} punti"] = _translated
+
 # The automatic catalog translated “laccio” literally in several languages
 # (for example English “lace”), which is not the name of the selection tool.
 # Correct only catalog entries whose Italian source explicitly refers to it.
@@ -418,6 +512,10 @@ for _template in _DYNAMIC_CATALOG.get("en", {}):
             _regex_parts.append(re.escape(_part))
     _DYNAMIC_PATTERNS.append((_template, re.compile("^" + "".join(_regex_parts) + "$", re.DOTALL)))
 
+_TRANSLATABLE_CANVAS_TEXT = frozenset().union(
+    *(catalog.keys() for catalog in (*_CORE.values(), *_DYNAMIC_CATALOG.values()))
+)
+
 _language = DEFAULT_LANGUAGE
 _initialized = False
 _widget_labels: weakref.WeakKeyDictionary[Any, str] = weakref.WeakKeyDictionary()
@@ -426,7 +524,22 @@ _menu_labels: weakref.WeakKeyDictionary[Any, dict[int, str]] = weakref.WeakKeyDi
 _menu_titles: weakref.WeakKeyDictionary[Any, str] = weakref.WeakKeyDictionary()
 _notebook_labels: weakref.WeakKeyDictionary[Any, dict[Any, str]] = weakref.WeakKeyDictionary()
 _widget_layout: weakref.WeakKeyDictionary[Any, tuple[Any, Any]] = weakref.WeakKeyDictionary()
+_combobox_states: weakref.WeakKeyDictionary[Any, dict[str, Any]] = weakref.WeakKeyDictionary()
+_canvas_labels: weakref.WeakKeyDictionary[Any, dict[int, str]] = weakref.WeakKeyDictionary()
 _applying = False
+
+
+def _translated_filetypes(filetypes: Any) -> Any:
+    """Translate native file-dialog descriptions, preserving extension filters."""
+    if not filetypes:
+        return filetypes
+    translated = []
+    for entry in filetypes:
+        if isinstance(entry, (tuple, list)) and entry:
+            translated.append((tr(entry[0]), *entry[1:]))
+        else:
+            translated.append(entry)
+    return tuple(translated)
 
 
 def language_code(value: Any) -> str:
@@ -440,6 +553,147 @@ def language_name(code: str) -> str:
 
 def is_rtl(code: str | None = None) -> bool:
     return language_code(code or _language) in RTL_LANGUAGES
+
+
+_COMBO_CONTEXT_LABELS = {
+    "Selezione": {
+        "en": "Selection", "es": "Selección", "fr": "Sélection", "pt-BR": "Seleção",
+        "id": "Seleksi", "zh-CN": "选区", "hi": "चयन", "ar": "تحديد",
+        "bn": "নির্বাচন", "ur": "انتخاب",
+    },
+}
+
+
+def _combo_translate(value: Any) -> Any:
+    if not isinstance(value, str):
+        return value
+    contextual = _COMBO_CONTEXT_LABELS.get(value, {}).get(_language)
+    return contextual if contextual is not None else tr(value)
+
+
+def _combo_values(values: Any) -> tuple[tuple[Any, ...], tuple[Any, ...]] | None:
+    if isinstance(values, str):
+        source_values = (values,)
+    else:
+        try:
+            source_values = tuple(values)
+        except TypeError:
+            return None
+    if not source_values:
+        return None
+    display_values: list[Any] = []
+    known_sources = set().union(*(catalog.keys() for catalog in _CORE.values()))
+    for value in source_values:
+        if not isinstance(value, str):
+            display_values.append(value)
+            continue
+        if re.fullmatch(r"[+-]?\d+(?:[.,]\d+)?", value.strip()):
+            display_values.append(value)
+            continue
+        if value not in known_sources and value not in _COMBO_CONTEXT_LABELS:
+            return None
+        display_values.append(_combo_translate(value))
+    return source_values, tuple(display_values)
+
+
+def _combo_map(state: dict[str, Any], source_values: tuple[Any, ...], display_values: tuple[Any, ...]) -> None:
+    state["source_values"] = source_values
+    state["display_values"] = display_values
+    state["source_to_display"] = {}
+    state["display_to_source"] = {}
+    for source, display in zip(source_values, display_values):
+        if isinstance(source, str):
+            state["source_to_display"].setdefault(source, display)
+            state["display_to_source"].setdefault(display, source)
+
+
+def _detach_combobox_variable(state: dict[str, Any]) -> None:
+    source = state.get("source_variable")
+    display = state.get("display_variable")
+    if source is not None and state.get("source_trace"):
+        try:
+            source.trace_remove("write", state["source_trace"])
+        except Exception:
+            pass
+    if display is not None and state.get("display_trace"):
+        try:
+            display.trace_remove("write", state["display_trace"])
+        except Exception:
+            pass
+    state["source_trace"] = None
+    state["display_trace"] = None
+    state["display_variable"] = None
+
+
+def _attach_combobox_variable(widget: Any, state: dict[str, Any], tk_module: Any) -> Any:
+    source = state.get("source_variable")
+    if not isinstance(source, tk_module.Variable):
+        return None
+    if state.get("display_variable") is not None:
+        return state["display_variable"]
+    display = tk_module.StringVar(
+        master=getattr(widget, "master", None),
+        value=_combo_translate(source.get()),
+    )
+    widget_ref = weakref.ref(widget)
+    source_ref = weakref.ref(source)
+    display_ref = weakref.ref(display)
+
+    def source_changed(*_args: Any) -> None:
+        owner = widget_ref()
+        source_var = source_ref()
+        display_var = display_ref()
+        current = _combobox_states.get(owner) if owner is not None else None
+        if current is None or source_var is None or display_var is None or current.get("syncing"):
+            return
+        current["syncing"] = True
+        try:
+            display_var.set(current["source_to_display"].get(source_var.get(), _combo_translate(source_var.get())))
+        finally:
+            current["syncing"] = False
+
+    def display_changed(*_args: Any) -> None:
+        owner = widget_ref()
+        source_var = source_ref()
+        display_var = display_ref()
+        current = _combobox_states.get(owner) if owner is not None else None
+        if current is None or source_var is None or display_var is None or current.get("syncing"):
+            return
+        current["syncing"] = True
+        try:
+            source_var.set(current["display_to_source"].get(display_var.get(), display_var.get()))
+        finally:
+            current["syncing"] = False
+
+    state["display_variable"] = display
+    state["source_trace"] = source.trace_add("write", source_changed)
+    state["display_trace"] = display.trace_add("write", display_changed)
+    return display
+
+
+def _refresh_combobox(widget: Any, state: dict[str, Any]) -> None:
+    if not state.get("active") or not _widget_exists(widget):
+        return
+    mapped = _combo_values(state.get("source_values", ()))
+    if mapped is None:
+        return
+    source_values, display_values = mapped
+    _combo_map(state, source_values, display_values)
+    state["updating"] = True
+    try:
+        widget.configure(values=display_values)
+    except Exception:
+        return
+    finally:
+        state["updating"] = False
+    source = state.get("source_variable")
+    display = state.get("display_variable")
+    if source is not None and display is not None:
+        state["syncing"] = True
+        try:
+            display.set(state["source_to_display"].get(source.get(), _combo_translate(source.get())))
+        finally:
+            state["syncing"] = False
 
 
 def tr(value: Any) -> Any:
@@ -560,6 +814,43 @@ def install_tk(language: str = DEFAULT_LANGUAGE) -> None:
         options = dict(cnf) if isinstance(cnf, dict) else {}
         if isinstance(kw, dict):
             options.update(kw)
+        if isinstance(self, ttk.Combobox):
+            state = _combobox_states.get(self)
+            if state is None:
+                state = {"active": False, "source_variable": None, "display_variable": None,
+                         "source_trace": None, "display_trace": None, "syncing": False,
+                         "updating": False, "source_values": (), "display_values": (),
+                         "source_to_display": {}, "display_to_source": {}}
+                _combobox_states[self] = state
+            if not state.get("updating"):
+                incoming_variable = options.get("textvariable")
+                if isinstance(incoming_variable, tk.Variable):
+                    if state.get("display_variable") is not None and incoming_variable is not state.get("source_variable"):
+                        _detach_combobox_variable(state)
+                    state["source_variable"] = incoming_variable
+                if "values" in options:
+                    source_values = tuple(options["values"]) if not isinstance(options["values"], str) else (options["values"],)
+                    mapped = _combo_values(source_values)
+                    state["source_values"] = source_values
+                    if mapped is None:
+                        state["active"] = False
+                        if state.get("display_variable") is not None:
+                            source_variable = state.get("source_variable")
+                            _detach_combobox_variable(state)
+                            if source_variable is not None:
+                                options["textvariable"] = source_variable
+                        options["values"] = source_values
+                    else:
+                        state["active"] = True
+                        _combo_map(state, *mapped)
+                        display_variable = _attach_combobox_variable(self, state, tk)
+                        if display_variable is not None:
+                            options["textvariable"] = display_variable
+                        options["values"] = mapped[1]
+                elif state.get("active") and isinstance(incoming_variable, tk.Variable):
+                    display_variable = _attach_combobox_variable(self, state, tk)
+                    if display_variable is not None:
+                        options["textvariable"] = display_variable
         text_widgets = (
             tk.Label, tk.Button, tk.Checkbutton, tk.Radiobutton,
             ttk.Label, ttk.LabelFrame, ttk.Button, ttk.Checkbutton,
@@ -590,6 +881,18 @@ def install_tk(language: str = DEFAULT_LANGUAGE) -> None:
                 options["justify"] = "right"
         return original_options(self, options)
     tk.Misc._options = localize_options
+
+    original_canvas_create_text = tk.Canvas.create_text
+    def create_canvas_text(canvas: Any, *args: Any, **kwargs: Any) -> Any:
+        source_text = kwargs.get("text")
+        if (not isinstance(source_text, str) or source_text not in _TRANSLATABLE_CANVAS_TEXT
+                or not any(character.isalpha() for character in source_text)):
+            return original_canvas_create_text(canvas, *args, **kwargs)
+        kwargs["text"] = tr(source_text)
+        item = original_canvas_create_text(canvas, *args, **kwargs)
+        _canvas_labels.setdefault(canvas, {})[item] = source_text
+        return item
+    tk.Canvas.create_text = create_canvas_text
 
     original_title = tk.Wm.title
     def title(window: Any, string: Any = None) -> Any:
@@ -625,6 +928,19 @@ def install_tk(language: str = DEFAULT_LANGUAGE) -> None:
             kwargs["text"] = tr(label)
         return original_notebook_add(notebook, child, **kwargs)
     ttk.Notebook.add = notebook_add
+    original_combobox_get = ttk.Combobox.get
+    def combobox_get(widget: Any) -> Any:
+        value = original_combobox_get(widget)
+        state = _combobox_states.get(widget)
+        return state["display_to_source"].get(value, value) if state and state.get("active") else value
+    ttk.Combobox.get = combobox_get
+    original_combobox_set = ttk.Combobox.set
+    def combobox_set(widget: Any, value: Any) -> Any:
+        state = _combobox_states.get(widget)
+        if state and state.get("active"):
+            value = state["source_to_display"].get(value, value)
+        return original_combobox_set(widget, value)
+    ttk.Combobox.set = combobox_set
 
     for module, names in ((messagebox, ("showinfo", "showwarning", "showerror", "askyesno", "askokcancel")),
                           (simpledialog, ("askstring", "askinteger", "askfloat")),
@@ -640,6 +956,8 @@ def install_tk(language: str = DEFAULT_LANGUAGE) -> None:
                     for key in ("title", "message", "prompt"):
                         if isinstance(kwargs.get(key), str):
                             kwargs[key] = tr(kwargs[key])
+                    if "filetypes" in kwargs:
+                        kwargs["filetypes"] = _translated_filetypes(kwargs["filetypes"])
                     return original_function(*args, **kwargs)
                 return dialog
             setattr(module, name, make_dialog(original))
@@ -671,6 +989,17 @@ def set_language(code: str, root: Any = None) -> str:
             display.set(tr(source.get()))
         except Exception:
             _label_variables.pop(key, None)
+    for widget, state in list(_combobox_states.items()):
+        _refresh_combobox(widget, state)
+    for canvas, items in list(_canvas_labels.items()):
+        if not _widget_exists(canvas):
+            _canvas_labels.pop(canvas, None)
+            continue
+        for item, source in list(items.items()):
+            try:
+                canvas.itemconfigure(item, text=tr(source))
+            except Exception:
+                items.pop(item, None)
     for menu, labels in list(_menu_labels.items()):
         if not _widget_exists(menu):
             _menu_labels.pop(menu, None)

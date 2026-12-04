@@ -1,7 +1,5 @@
 # Avvisi delle dipendenze incluse
 
-[Italiano](THIRD_PARTY_NOTICES.md) · [English](THIRD_PARTY_NOTICES_EN.md)
-
 Generato durante la build dalla metadata e dai testi di licenza delle distribuzioni Python installate nell'ambiente di rilascio. Questo elenco riguarda il runtime congelato; consultare anche `THIRD_PARTY_COMPONENTS.md` per modelli e componenti scaricabili dall'app.
 
 ## altgraph 0.17.5

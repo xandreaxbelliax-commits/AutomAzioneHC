@@ -1,4 +1,4 @@
-# AutomAzioneHC 0.1.14 test candidate
+# AutomAzioneHC 0.1.15 test candidate
 
 [Italiano](VARIANT_COMPARISON.md) · [English](VARIANT_COMPARISON_EN.md)
 
@@ -16,7 +16,7 @@ This repository contains the dedicated AutomAzioneHC release variant. It is sepa
 
 ## Verification notes
 
-- The 0.1.14 Windows test installer was built with NSIS 3.13, and all 352 automated tests passed.
+- The 0.1.15 Windows test installer was built with NSIS 3.13, and all 355 automated tests passed.
 - This candidate was not installed on a clean Windows profile. Generative features and every component installation/inference path were not tested end to end; it still needs your test before publication.
 - Version 0.1.13 remains the latest public release.
 - AI models are not bundled; the application shows their sources and downloads them only when requested.

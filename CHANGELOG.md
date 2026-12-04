@@ -2,6 +2,12 @@
 
 [Italian](CHANGELOG.md) · [English](CHANGELOG_EN.md)
 
+## 0.1.15 · 4 dicembre 2026 · candidata
+
+- Completata la traduzione delle etichette della cronologia, delle cartelle immagini, dei filtri dei file e dei testi disegnati sulla tela.
+- Cambiando lingua si aggiornano anche i testi già presenti nei canvas; i nomi di file, livelli e contenuti utente restano invariati.
+- Questa candidata non è una release pubblica: attendere il test dell’installer prima della pubblicazione.
+
 ## 0.1.14 · 4 dicembre 2026 · candidata
 
 - Aggiunta la scelta della lingua durante l’installazione e nel menu **Lingua**: italiano, inglese, cinese semplificato, hindi, spagnolo, arabo, francese, bengalese, portoghese brasiliano, indonesiano e urdu.
