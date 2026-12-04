@@ -1,5 +1,7 @@
 # Registro cambiamenti
 
+[Italiano](CHANGELOG.md) · [English](CHANGELOG_EN.md)
+
 ## 0.1.13 · 3 dicembre 2026
 
 - Aggiunto il pulsante viola **☕ Dona** nella barra delle azioni. Apre una
