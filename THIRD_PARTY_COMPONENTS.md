@@ -1,5 +1,7 @@
 # Inventario componenti e licenze di terze parti
 
+[Italiano](THIRD_PARTY_COMPONENTS.md) · [English](THIRD_PARTY_COMPONENTS_EN.md)
+
 Aggiornato per AutomAzioneHC 0.1.13. Questo inventario riassume librerie incluse, strumenti e modelli scaricabili dall’app, fonti, licenze e attribuzioni note. I componenti e i modelli esterni mantengono le proprie condizioni, separate dalla GPL del codice AutomAzioneHC. Verificare sempre i termini della fonte collegata prima dell’uso.
 
 Il setup 0.1.13 è stato compilato da CPython ufficiale 3.12 x64 con NSIS 3.13; pesa 313.456.289 byte e ha SHA-256 `2800B23E4403E0677DDEA1C815D154AEBACC619B8C20DBE6E2E62872B70F0AE6`. Include il QR per la finestra Dona; non include modelli IA o motori opzionali, che l’app scarica solo dopo una richiesta esplicita mostrando fonte e licenza nel gestore.
