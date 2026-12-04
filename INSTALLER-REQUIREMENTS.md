@@ -1,5 +1,7 @@
 # Installer Windows e stato delle verifiche
 
+[Italiano](INSTALLER-REQUIREMENTS.md) · [English](INSTALLER-REQUIREMENTS_EN.md)
+
 ## Pacchetto 0.1.13
 
 - File: `AutomAzioneHC-Setup-0.1.13.exe`.
