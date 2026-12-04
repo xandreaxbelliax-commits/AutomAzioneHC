@@ -1,5 +1,7 @@
 # AutomAzioneHC — editor con livelli
 
+[Italiano](GUIDA.md) · [English](GUIDE_EN.md)
+
 I nuovi progetti si salvano in `.aahc`. Puoi continuare ad aprire i progetti `.scontorno` creati con Scontorno Studio.
 
 ## Guida consultabile nel programma
