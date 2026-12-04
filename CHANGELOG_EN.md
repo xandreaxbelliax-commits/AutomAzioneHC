@@ -5,6 +5,8 @@
 ## 0.1.15 · December 4, 2026 · test candidate
 
 - Completed localization of history entries, image-folder lists, file-dialog filters and text drawn on the canvas.
+- Localized context menus, Liquify and AI-tool descriptions, docking previews and tabs; window titles now follow language changes.
+- The AutomAzioneHC product name remains unchanged in every language.
 - Changing the app language also updates existing canvas labels; user file names, layer names and project content remain unchanged.
 - This candidate is not a public release. Test the installer before publication.
 

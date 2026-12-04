@@ -7,6 +7,7 @@ from PIL import Image,ImageTk
 from upscale import upscale,MODELS,MODEL_INFO,MODEL_COMPONENTS,model_available,parse_progress_percent
 from upscale_preview import ComparePreview
 from image_limits import check_upscale_memory
+from localization import register_localized_refresher,tr
 
 
 def _route_missing_model_to_component(owner, close_dialog, component_id):
@@ -32,12 +33,11 @@ class UpscaleUI:
             messagebox.showinfo('Ingrandisci con IA','Per ora questo strumento ingrandisce progetti immagine con livelli. Copia i frame in un nuovo progetto immagine per ingrandirli.');return
         win=tk.Toplevel(self.root);win.title('Ingrandisci con IA locale');win.transient(self.root);win.grab_set()
         win.geometry('950x690');win.minsize(760,580)
-        labels={f'[{MODEL_INFO[name][0]}] {name}'+(' — non installato' if not model_available(name) else ''):name for name in MODELS}
         default_model=next((name for name in MODELS if model_available(name)),next(iter(MODEL_COMPONENTS)))
-        model=tk.StringVar(value=next(label for label,name in labels.items() if name==default_model));factor=tk.IntVar(value=2);device=tk.StringVar(value='Auto');tile=tk.IntVar(value=96)
+        model=tk.StringVar(value=default_model);factor=tk.IntVar(value=2);device=tk.StringVar(value='Auto');tile=tk.IntVar(value=96)
         controls=ttk.Frame(win,padding=12);controls.pack(fill='x')
         ttk.Label(controls,text='Modello').grid(row=0,column=0,sticky='w')
-        model_box=ttk.Combobox(controls,textvariable=model,values=list(labels),state='readonly',width=53);model_box.grid(row=0,column=1,padx=8)
+        model_box=ttk.Combobox(controls,textvariable=model,values=tuple(MODELS),state='readonly',width=53);model_box.grid(row=0,column=1,padx=8)
         ttk.Label(controls,text='Ingrandimento').grid(row=0,column=2)
         factor_box=ttk.Combobox(controls,textvariable=factor,values=(2,3,4),state='readonly',width=5);factor_box.grid(row=0,column=3,padx=8)
         ttk.Label(controls,text='Calcolo PyTorch').grid(row=1,column=0,sticky='w',pady=8)
@@ -51,13 +51,16 @@ class UpscaleUI:
         comparison=ComparePreview(win);comparison.pack(fill='both',expand=True,padx=10)
         state={'result':None,'stop':threading.Event(),'running':False,'closed':False}
         doc=self.doc;revision=doc.revision;original=doc.composite()
-        def dimensions(*args):
-            name=labels[model.get()];weight,detail,native=MODEL_INFO[name]
+        def update_description(target):
+            name=model.get();weight,detail,native=MODEL_INFO[name]
             if model_available(name):availability='Installato'
             elif name in MODEL_COMPONENTS:
                 availability='Non installato. Apri Immagine → Gestisci componenti IA… per scaricarlo e verificarlo.'
             else:availability='Non installato. Questo modello non è ancora nel catalogo installabile della variante release.'
-            description.configure(text=f'{availability}\n{weight} • {detail}\nTutti i livelli vengono ingranditi mantenendo trasparenza e posizioni. Auto usa NVIDIA se disponibile per i modelli PyTorch; Real-ESRGAN usa Vulkan. I modelli pesanti sono lenti sul processore.')
+            target.configure(text=f'{tr(availability)}\n{tr(weight)} • {tr(detail)}\n{tr("Tutti i livelli vengono ingranditi mantenendo trasparenza e posizioni.")} {tr("Auto usa NVIDIA se disponibile per i modelli PyTorch; Real-ESRGAN usa Vulkan. I modelli pesanti sono lenti sul processore.")}')
+        register_localized_refresher(description,update_description)
+        def dimensions(*args):
+            update_description(description)
             f=factor.get();info.set(f'{doc.size[0]} × {doc.size[1]} → {doc.size[0]*f} × {doc.size[1]*f} pixel');state['result']=None;apply.configure(state='disabled');comparison.set_images(original,None)
         def preview(result):
             comparison.set_images(original,result)
@@ -68,7 +71,7 @@ class UpscaleUI:
         win.protocol('WM_DELETE_WINDOW',close)
         def start():
             if state['running']:return
-            f=factor.get();name=labels[model.get()];selected_device=device.get();selected_tile=tile.get()
+            f=factor.get();name=model.get();selected_device=device.get();selected_tile=tile.get()
             if not model_available(name):
                 component_id=MODEL_COMPONENTS.get(name)
                 if component_id:

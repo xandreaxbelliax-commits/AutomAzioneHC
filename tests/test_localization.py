@@ -23,6 +23,75 @@ class LocalizationTests(unittest.TestCase):
                 self.assertNotEqual(localization.tr("Sposta selezione"), "Sposta selezione", code)
                 self.assertNotEqual(localization.tr("Lingua"), "Lingua", code)
 
+    def test_release_brand_and_layer_actions_are_localized_safely(self):
+        phrases = (
+            "☕ Dona", "Copia livelli interi", "Rifletti orizzontale",
+            "Rifletti verticale", "Ruota 90° orario", "Ruota 90° antiorario",
+            "Unisci selezionati",
+        )
+        for code, _name in localization.LANGUAGES:
+            if code == "it":
+                continue
+            localization.set_language(code)
+            self.assertEqual(localization.tr("AutomAzioneHC"), "AutomAzioneHC", code)
+            for phrase in phrases:
+                self.assertNotEqual(localization.tr(phrase), phrase, (code, phrase))
+
+    def test_remaining_visible_ui_phrases_are_localized(self):
+        phrases = (
+            "Palette colori  ▸", "Calamita ON", "Pausa",
+            "Risultato non disponibile", "Nessun riferimento",
+            "Spingi sposta i pixel seguendo la direzione del tratto.",
+            "Ricostruisci riduce gradualmente le deformazioni sotto il pennello.",
+            "Leviga ammorbidisce le variazioni brusche della deformazione.",
+            "Ruota oraria torce i pixel intorno al centro del pennello.",
+            "Ruota antioraria torce i pixel nel verso opposto.",
+            "Sgonfia comprime i pixel verso il centro del pennello.",
+            "Gonfia espande i pixel dal centro del pennello.",
+            "Finestra · in alto", "Finestra · in basso", "Finestra · a sinistra",
+            "Finestra · a destra", "Dock Livelli/Video · sopra", "Dock Livelli/Video · sotto",
+            "Dock Livelli/Video · lato sinistro", "Dock Livelli/Video · lato destro",
+            "Scheda nel gruppo Video / Livelli", "Scheda nel gruppo strumenti",
+            "AGGANCIA · ALTO", "AGGANCIA · BASSO", "AGGANCIA · SINISTRA", "AGGANCIA · DESTRA",
+            "DOCK PANNELLI · SOPRA", "DOCK PANNELLI · SOTTO", "DOCK PANNELLI · SINISTRA",
+            "DOCK PANNELLI · DESTRA", "AGGIUNGI COME SCHEDA · VIDEO / LIVELLI",
+            "AGGIUNGI COME SCHEDA · PANNELLI", "DOCK INTERO · SINISTRA", "DOCK INTERO · DESTRA",
+            "INSERISCI · VIDEO / LIVELLI", "INSERISCI · PANNELLI STRUMENTI",
+            "Comandi", "Prop.", "Sel.", "Strum.", "Automazioni", "SF", "PP",
+            "Installato",
+            "Non installato. Apri Immagine → Gestisci componenti IA… per scaricarlo e verificarlo.",
+            "Non installato. Questo modello non è ancora nel catalogo installabile della variante release.",
+            "Tutti i livelli vengono ingranditi mantenendo trasparenza e posizioni.",
+            "Auto usa NVIDIA se disponibile per i modelli PyTorch; Real-ESRGAN usa Vulkan. I modelli pesanti sono lenti sul processore.",
+            "Medio", "Leggero", "Pesante",
+            "Immagini generiche; dettagli più marcati.", "Disegni e illustrazioni.",
+            "Illustrazioni e animazione; rapido, scale native 2×/3×/4×.",
+            "Modello dedicato alle illustrazioni, nativo 2×.",
+            "Restauro di illustrazioni con compressione e sfocatura.",
+            "Addestrato su immagini generate con IA; ricostruisce texture.",
+            "Più nitidezza e dettaglio ricostruito: consigliato per strutture e materiali.",
+            "Restauro percettivo di fotografie, edifici e texture; può modificare dettagli.",
+            "Real-ESRGAN — generale", "Real-ESRGAN — anime", "Real-ESRGAN — anime veloce",
+            "SPAN HFA2k — illustrazioni", "RealPLKSR HFA2k — illustrazioni",
+            "LexicaDAT2 — immagini IA", "Real-HAT Sharper — dettagli e strutture",
+            "ATD RealWebPhoto — strutture e texture",
+        )
+        for code, _name in localization.LANGUAGES:
+            if code == "it":
+                continue
+            catalog = localization._CORE.get(code, {})
+            missing = [phrase for phrase in phrases if phrase not in catalog]
+            self.assertFalse(missing, f"{code} is missing UI translations: {missing}")
+        expected_windows = {
+            "en": "WINDOW · TOOLBOX", "es": "VENTANA · TOOLBOX", "fr": "FENÊTRE · TOOLBOX",
+            "pt-BR": "JANELA · TOOLBOX", "id": "JENDELA · TOOLBOX", "zh-CN": "窗口 · TOOLBOX",
+            "hi": "विंडो · TOOLBOX", "ar": "نافذة · TOOLBOX", "bn": "উইন্ডো · TOOLBOX",
+            "ur": "ونڈو · TOOLBOX",
+        }
+        for code, expected in expected_windows.items():
+            localization.set_language(code)
+            self.assertEqual(localization.tr("FINESTRA · TOOLBOX"), expected, code)
+
     def test_unknown_text_falls_back_without_changing_user_content(self):
         localization.set_language("es")
         self.assertEqual(localization.tr("Un nome di livello scelto dall’utente"),
@@ -50,7 +119,7 @@ class LocalizationTests(unittest.TestCase):
         self.assertEqual(filters, (("All files", "*.*"),
                                    ("Images and projects", ("*.png", "*.aahc"))))
 
-    def test_canvas_overlay_text_tracks_language_without_translating_symbols(self):
+    def test_canvas_overlay_text_localizes_labels_and_keeps_symbols(self):
         try:
             import tkinter as tk
             root = tk.Tk()
@@ -64,8 +133,11 @@ class LocalizationTests(unittest.TestCase):
             symbol = canvas.create_text(0, 0, text="⇄")
             self.assertEqual(len(localization._canvas_labels.get(canvas, {})), 1)
             self.assertEqual(canvas.itemcget(item, "text"), "No snap")
+            abbreviation = canvas.create_text(0, 0, text="PP")
+            self.assertEqual(canvas.itemcget(abbreviation, "text"), "FG")
             localization.set_language("fr", root)
             self.assertEqual(canvas.itemcget(item, "text"), "Aucun repère")
+            self.assertEqual(canvas.itemcget(abbreviation, "text"), "AV")
             self.assertEqual(canvas.itemcget(symbol, "text"), "⇄")
         finally:
             root.destroy()
@@ -110,6 +182,19 @@ class LocalizationTests(unittest.TestCase):
                 continue
             tree = ast.parse(path.read_text(encoding="utf-8"))
             for node in ast.walk(tree):
+                if isinstance(node, ast.Assign) and node.value.__class__ is ast.Dict:
+                    targets = {target.id for target in node.targets if isinstance(target, ast.Name)}
+                    if targets.intersection({"commandbar_short_labels"}):
+                        phrases.update(value.value.strip() for value in node.value.values
+                                       if isinstance(value, ast.Constant) and isinstance(value.value, str)
+                                       and value.value.strip())
+                if (isinstance(node, ast.For) and isinstance(node.target, ast.Tuple)
+                        and any(isinstance(target, ast.Name) and target.id == "commands"
+                                for target in node.target.elts)
+                        and isinstance(node.iter, ast.List)):
+                    phrases.update(value.value.strip() for value in ast.walk(node.iter)
+                                   if isinstance(value, ast.Constant) and isinstance(value.value, str)
+                                   and value.value.strip())
                 if isinstance(node, ast.Assign) and path.name == "help_center.py":
                     targets = {target.id for target in node.targets if isinstance(target, ast.Name)}
                     if targets.intersection({"TOOL_GUIDE", "QUICK_SHORTCUTS"}):
@@ -118,6 +203,10 @@ class LocalizationTests(unittest.TestCase):
                                        and value.value.strip())
                 if not isinstance(node, ast.Call):
                     continue
+                if (isinstance(node.func, ast.Attribute) and node.func.attr == "button"
+                        and len(node.args) >= 2 and isinstance(node.args[1], ast.Constant)
+                        and isinstance(node.args[1].value, str) and node.args[1].value.strip()):
+                    phrases.add(node.args[1].value.strip())
                 if isinstance(node.func, ast.Attribute) and node.func.attr == "Combobox":
                     for keyword in node.keywords:
                         if keyword.arg == "values" and isinstance(keyword.value, (ast.List, ast.Tuple)):
@@ -158,7 +247,7 @@ class LocalizationTests(unittest.TestCase):
                 continue
             catalog = localization._CORE.get(code, {})
             missing = sorted(phrase for phrase in phrases if phrase not in catalog)
-            self.assertFalse(missing, f"{code} is missing {len(missing)} UI phrases: {missing[:5]}")
+            self.assertFalse(missing, f"{code} is missing {len(missing)} UI phrases: {missing[:100]}")
 
     def test_dynamic_ui_phrases_keep_values_in_all_languages(self):
         templates = set(localization._DYNAMIC_CATALOG["en"])
@@ -222,6 +311,8 @@ class LocalizationTests(unittest.TestCase):
             localization.install_tk("en")
             label = ttk.Label(root, text="Proprietà")
             button = ttk.Button(root, text="Annulla")
+            donate = ttk.Button(root, text="☕ Dona")
+            brand = ttk.Label(root, text="AutomAzioneHC")
             check = ttk.Checkbutton(root, text="Attiva tutti")
             source = tk.StringVar(master=root, value="Lingua")
             variable_label = ttk.Label(root, textvariable=source)
@@ -230,18 +321,27 @@ class LocalizationTests(unittest.TestCase):
                 root, textvariable=display_mode,
                 values=("Trasparenza", "Fondo scuro", "Bianco"), state="readonly",
             )
+            model_name = tk.StringVar(master=root, value="Real-ESRGAN — generale")
+            model_combo = ttk.Combobox(
+                root, textvariable=model_name, values=("Real-ESRGAN — generale",), state="readonly",
+            )
             entry = ttk.Entry(root)
             bar = tk.Menu(root)
             edit = tk.Menu(bar, tearoff=False)
             bar.add_cascade(label="Modifica", menu=edit)
             edit.add_command(label="Annulla")
-            label.pack(); button.pack(); check.pack(); variable_label.pack(); mode_combo.pack(); entry.pack()
+            edit.add_command(label="Copia livelli interi")
+            label.pack(); button.pack(); donate.pack(); brand.pack(); check.pack(); variable_label.pack(); mode_combo.pack(); model_combo.pack(); entry.pack()
             root.update_idletasks()
             self.assertEqual(label.cget("text"), "Properties")
             self.assertEqual(button.cget("text"), "Cancel")
+            self.assertEqual(donate.cget("text"), "☕ Donate")
+            self.assertEqual(brand.cget("text"), "AutomAzioneHC")
             self.assertEqual(check.cget("text"), "Enable All")
             self.assertEqual(variable_label.cget("text"), "Language")
             self.assertEqual(tuple(mode_combo.cget("values")), ("Transparency", "Dark background", "White"))
+            self.assertEqual(tuple(model_combo.cget("values")), ("Real-ESRGAN — general",))
+            self.assertEqual(model_combo.get(), "Real-ESRGAN — generale")
             self.assertEqual(mode_combo.get(), "Fondo scuro")
             mode_combo.set("White")
             self.assertEqual(display_mode.get(), "Bianco")
@@ -249,6 +349,7 @@ class LocalizationTests(unittest.TestCase):
                 localization.set_language(code, root)
                 expected_values = tuple(localization.tr(value) for value in ("Trasparenza", "Fondo scuro", "Bianco"))
                 self.assertEqual(tuple(mode_combo.cget("values")), expected_values, code)
+                self.assertEqual(tuple(model_combo.cget("values")), (localization.tr("Real-ESRGAN — generale"),), code)
                 mode_combo.set(expected_values[2])
                 self.assertEqual(display_mode.get(), "Bianco", code)
                 display_mode.set("Fondo scuro")
@@ -256,9 +357,12 @@ class LocalizationTests(unittest.TestCase):
             localization.set_language("en", root)
             mode_combo.set("White")
             self.assertEqual(edit.entrycget(0, "label"), "Undo")
+            self.assertEqual(edit.entrycget(1, "label"), "Copy Full Layers")
             localization.set_language("es", root)
             self.assertEqual(label.cget("text"), "Propiedades")
             self.assertEqual(button.cget("text"), "Cancelar")
+            self.assertEqual(donate.cget("text"), "☕ Donar")
+            self.assertEqual(brand.cget("text"), "AutomAzioneHC")
             self.assertEqual(check.cget("text"), "Activar todo")
             self.assertEqual(variable_label.cget("text"), "Idioma")
             self.assertEqual(tuple(mode_combo.cget("values")), ("Transparencia", "Fondo oscuro", "Blanco"))
@@ -279,6 +383,33 @@ class LocalizationTests(unittest.TestCase):
             self.assertEqual(button.cget("text"), "Annulla")
             self.assertEqual(tuple(mode_combo.cget("values")), ("Trasparenza", "Fondo scuro", "Bianco"))
             self.assertEqual(entry.cget("justify"), "left")
+        finally:
+            root.destroy()
+
+    def test_existing_toplevel_titles_follow_language_changes(self):
+        try:
+            import tkinter as tk
+            root = tk.Tk()
+        except Exception as error:
+            self.skipTest(f"Tk is unavailable: {error}")
+        root.withdraw()
+        try:
+            localization.install_tk("en")
+            dialog = tk.Toplevel(root)
+            dialog.title("Bilanciamento colore")
+            self.assertEqual(dialog.title(), "Color balance")
+            label = tk.Label(dialog, text="")
+            source = "Tutti i livelli vengono ingranditi mantenendo trasparenza e posizioni."
+            refresh = lambda target: target.configure(text=localization.tr(source))
+            localization.register_localized_refresher(label, refresh)
+            refresh(label)
+            self.assertEqual(label.cget("text"), localization._CORE["en"][source])
+            localization.set_language("fr", root)
+            self.assertEqual(dialog.title(), "Balance des couleurs")
+            self.assertEqual(label.cget("text"), localization._CORE["fr"][source])
+            localization.set_language("en", root)
+            self.assertEqual(dialog.title(), "Color balance")
+            self.assertEqual(label.cget("text"), localization._CORE["en"][source])
         finally:
             root.destroy()
 

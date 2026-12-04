@@ -5,6 +5,8 @@
 ## 0.1.15 · 4 dicembre 2026 · candidata
 
 - Completata la traduzione delle etichette della cronologia, delle cartelle immagini, dei filtri dei file e dei testi disegnati sulla tela.
+- Tradotti anche menu contestuali, descrizioni di Liquify e strumenti IA, anteprime di aggancio e schede; i titoli delle finestre seguono i cambi di lingua.
+- Il nome AutomAzioneHC resta invariato in tutte le lingue.
 - Cambiando lingua si aggiornano anche i testi già presenti nei canvas; i nomi di file, livelli e contenuti utente restano invariati.
 - Questa candidata non è una release pubblica: attendere il test dell’installer prima della pubblicazione.
 

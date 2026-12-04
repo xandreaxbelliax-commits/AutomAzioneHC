@@ -6205,7 +6205,7 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
     def dock_tab_title(name):
         """Use compact captions; closing a tab is available from its context menu."""
         labels={'Barra comandi':'Comandi','Proprietà':'Prop.','Selezione':'Sel.',
-                'Automazioni':'Auto','Cartella':'Cartella','Strumenti':'Strum.'}
+                'Automazioni':'Automazioni','Cartella':'Cartella','Strumenti':'Strum.'}
         return labels.get(name,name)
 
     def pack_chrome(self,name,location):
