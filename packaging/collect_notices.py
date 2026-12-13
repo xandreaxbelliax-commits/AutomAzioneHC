@@ -93,6 +93,8 @@ def render_notices(distributions: Iterable[metadata.Distribution]) -> str:
     sections = [
         "# Avvisi delle dipendenze incluse",
         "",
+        "[Italiano](THIRD_PARTY_NOTICES.md) · [English](THIRD_PARTY_NOTICES_EN.md)",
+        "",
         "Generato durante la build dalla metadata e dai testi di licenza delle distribuzioni Python installate nell'ambiente di rilascio. "
         "Questo elenco riguarda il runtime congelato; consultare anche `THIRD_PARTY_COMPONENTS.md` per modelli e componenti scaricabili dall'app.",
         "",
@@ -153,7 +155,7 @@ def main() -> int:
         path = path.resolve()
         if not path.is_file() or path.stat().st_size > MAX_LICENSE_BYTES:
             raise SystemExit(f"File licenza aggiuntivo non valido: {path}")
-        text += f"\n\n## Componente di build: {path.name}\n\n```text\n{_read_text(path)}\n```\n"
+        text += f"\n\n## Licenza supplementare: {path.name}\n\n```text\n{_read_text(path)}\n```\n"
     args.output.write_text(text.rstrip() + "\n", encoding="utf-8", newline="\n")
     print(f"Avvisi generati: {args.output}")
     return 0

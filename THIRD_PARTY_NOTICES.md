@@ -33825,7 +33825,7 @@ terms specified in this license.
 ```
 
 
-## Componente di build: COPYING
+## Licenza supplementare: COPYING
 
 ```text
 COPYRIGHT
@@ -33975,9 +33975,14 @@ Igor Pavlov and Amir Szekely, the authors of the LZMA compression module for NSI
 ```
 
 
-## PhotoCraft brush preset parameters
+## Licenza supplementare: photocraft-brush-presets-mit.txt
 
-Adapted from https://github.com/storytold/photocraft/blob/main/crates/paint/src/presets.rs
+```text
+30 brush preset parameter sets adapted from ArtCraft Team and PhotoCraft contributors:
+https://github.com/storytold/photocraft/blob/main/crates/paint/src/presets.rs
+
+The brush tip artwork and rendering implementation in AutomAzioneHC are separate
+recreations. Pressure-sensitive variants are excluded. Texture and dynamics may differ.
 
 MIT License
 
@@ -34000,3 +34005,4 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```

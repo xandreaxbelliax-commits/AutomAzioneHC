@@ -76,7 +76,9 @@ try {
 
     Invoke-Checked $python @("-m", "pip", "install", "-r", (Join-Path $releaseRoot "packaging\requirements-build-lock.txt")) "Installazione degli strumenti di build fallita."
     Invoke-Checked $python @("-m", "pip", "check") "L'ambiente build ha dipendenze incoerenti."
-    Invoke-Checked $python @("packaging\collect_notices.py", "--output", "THIRD_PARTY_NOTICES.md", "--additional-license-file", (Join-Path $releaseRoot ".build-tools\nsis-3.13\COPYING")) "Generazione degli avvisi delle dipendenze fallita."
+    Invoke-Checked $python @("packaging\collect_notices.py", "--output", "THIRD_PARTY_NOTICES.md",
+        "--additional-license-file", (Join-Path $releaseRoot ".build-tools\nsis-3.13\COPYING"),
+        "--additional-license-file", (Join-Path $releaseRoot "packaging\licenses\photocraft-brush-presets-mit.txt")) "Generazione degli avvisi delle dipendenze fallita."
     Invoke-Checked $python @("-B", "-m", "unittest", "discover", "-s", "tests") "Test della variante Release falliti."
 
     $work = Assert-WithinRelease $work

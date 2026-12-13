@@ -73,6 +73,7 @@ for path in module._license_files(FakeDistribution()):
 
         rendered = collect_notices.render_notices(distributions)
 
+        self.assertIn("[English](THIRD_PARTY_NOTICES_EN.md)", rendered)
         self.assertIn("## flatbuffers 25.12.19", rendered)
         self.assertIn("FlatBuffers Python runtime 25.12.19", rendered)
         self.assertIn("## spandrel 0.4.2", rendered)
