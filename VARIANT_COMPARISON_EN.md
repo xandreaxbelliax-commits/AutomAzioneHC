@@ -1,24 +1,23 @@
-# AutomAzioneHC 0.1.17 test candidate
+# AutomAzioneHC 0.1.18 — public release
 
-[Italiano](VARIANT_COMPARISON.md) · [English](VARIANT_COMPARISON_EN.md)
+[English](VARIANT_COMPARISON_EN.md) · [Italiano](VARIANT_COMPARISON.md)
 
-This repository contains the dedicated AutomAzioneHC release variant. It is separate from the private game repository and does not contain its project files.
+This repository contains the distributable AutomAzioneHC variant, maintained separately from the author's other projects.
 
-## Included features
+## Release features
 
-- The interface is available in 11 languages, selectable during setup or from the **Language** menu. The choice is saved per Windows user. The guide and shortcuts are localized; Arabic and Urdu text uses right alignment.
-- The README, user guide, installation instructions, changelog, component inventory and support information are available in Italian and English.
+- The interface is available in 11 languages. Choose a language during setup or from the **Language** menu; the preference is saved for the current Windows user.
+- Searchable in-app tool instructions and shortcuts; Arabic and Urdu use right-to-left alignment.
+- Configurable automation for subject recognition and refinement, with manual review and correction.
+- Lasso, magic wand, brushes and eraser; layers, video frames, animation and selection tools.
+- Brush library, importable and editable presets, segmented brushes, dynamics, color combinations, gradients and stroke stabilization.
+- Copyable layer styles, project history archives, fill gradients, additional export formats, and improvements to Puppet Warp and panels.
+- Registers AutomAzioneHC to open common image formats and adds the app badge to thumbnails when it is selected as the associated app; Windows default-app choice remains under the user's control.
 
-- Editable `.aahc` projects preserve selections beyond the canvas; **Move Selected Pixels** moves pixels without clipping them at the canvas edge.
-- Version 0.1.12 added a notice to image generation and structural editing: generative AI features have not yet been thoroughly tested and may have issues.
-- Version 0.1.13 added the purple **☕ Donate** action with a large PayPal QR code, clickable link and payment button.
-- **External Components** provides explicit installation and removal of optional models and engines.
+## Verification and limits
 
-## Verification notes
+- The public release is [AutomAzioneHC 0.1.18](https://github.com/xandreaxbelliax-commits/AutomAzioneHC/releases/tag/v0.1.18); its public notes report 526 automated tests passing.
+- AI models are not bundled in the installer and can be installed from the app on request. Sources and licenses are listed in the [component inventory](THIRD_PARTY_COMPONENTS_EN.md).
+- Generative and structural-editing AI features have not been thoroughly tested; the app displays a warning. Not every optional component download and inference path was tested end to end.
 
-- The 0.1.17 Windows test installer was built with NSIS 3.13, and all 369 automated tests passed.
-- This candidate was not installed on a clean Windows profile. Generative features and every component installation/inference path were not tested end to end; it still needs your test before publication.
-- Candidate 0.1.17 remains unpublished until the manual check is complete.
-- AI models are not bundled; the application shows their sources and downloads them only when requested.
-
-See [the user guide](GUIDE_EN.md) and [the third-party component inventory](THIRD_PARTY_COMPONENTS_EN.md).
+For usage, see the [English user guide](GUIDE_EN.md). Installer and verification details are in [INSTALLER-REQUIREMENTS_EN.md](INSTALLER-REQUIREMENTS_EN.md).

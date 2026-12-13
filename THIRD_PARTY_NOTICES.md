@@ -11495,7 +11495,7 @@ libjpeg-turbo Licenses
 libjpeg-turbo is covered by three compatible BSD-style open source licenses:
 
 - The IJG (Independent JPEG Group) License, which is listed in
-  [README.ijg](README.ijg)
+  [README.ijg](https://github.com/libjpeg-turbo/libjpeg-turbo/blob/main/README.ijg)
 
   This license applies to the libjpeg API library and associated programs
   (any code inherited from libjpeg, and any modifications to that code.)
@@ -15117,7 +15117,7 @@ libjpeg-turbo Licenses
 libjpeg-turbo is covered by three compatible BSD-style open source licenses:
 
 - The IJG (Independent JPEG Group) License, which is listed in
-  [README.ijg](README.ijg)
+  [README.ijg](https://github.com/libjpeg-turbo/libjpeg-turbo/blob/main/README.ijg)
 
   This license applies to the libjpeg API library and associated programs
   (any code inherited from libjpeg, and any modifications to that code.)
@@ -17712,7 +17712,7 @@ libjpeg-turbo Licenses
 libjpeg-turbo is covered by two compatible BSD-style open source licenses:
 
 - The IJG (Independent JPEG Group) License, which is listed in
-  [README.ijg](README.ijg)
+  [README.ijg](https://github.com/libjpeg-turbo/libjpeg-turbo/blob/main/README.ijg)
 
   This license applies to the libjpeg API library and associated programs,
   including any code inherited from libjpeg and any modifications to that
