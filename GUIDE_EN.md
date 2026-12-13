@@ -144,7 +144,7 @@ Set the number of pixels in the selection control, then press **Expand Selection
 
 The clipboard is internal to AutomAzioneHC: it does not allow direct pasting from or to other programs. The levels at the top of the list cover those below; you can create them, rename them, move them in order, hide them or delete them. If you delete from a higher level, content from a lower level may appear: for transparency, hide or delete that content too.
 
-**Save Project** creates a `.aahc` file with modified pixels, layers, positions, visibility and selection. Reopen it with **Open** to continue. Previous `.scontorno` projects remain openable. It is the format of this program, not PSD. The exported PNG merges the visible layers; to export just one, hide the others. History and notes are not saved in the project.
+**Save Project** creates a `.aahc` file with modified pixels, layers, positions, visibility and selection. Reopen it with **Open** to continue. Previous `.scontorno` projects remain openable. It is the program’s native editable format. Exported image formats merge the visible layers; to export just one, hide the others. History and notes are not saved in the project.
 
 ## Navigation and control
 

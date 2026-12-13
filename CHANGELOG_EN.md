@@ -2,6 +2,13 @@
 
 [Italian](CHANGELOG.md) · [English](CHANGELOG_EN.md)
 
+## 0.1.18 · December 13, 2026 · test candidate
+
+- Completed static UI translations for tools, brushes, selection, wand, video, dialogs and messages in all 11 languages; added a test that checks catalog coverage.
+- Added the brush library, importable and editable presets, segmented brushes, dynamics, color combinations, gradients and stroke stabilization.
+- Added copyable layer styles, project history archives, fill gradients, more export formats, and improvements to Puppet Warp and panels.
+- This candidate is not a public release. Test the installer manually before publication.
+
 ## 0.1.17 · December 4, 2026
 
 - Completed remaining translations in the Donate window, tooltips, component descriptions, context menus and compact toolbar.

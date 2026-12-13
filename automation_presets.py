@@ -60,9 +60,10 @@ def normalize_workflow(config):
             elif action=='feather':
                 amount=float(str(raw.get('amount',1.0)).replace(',','.'))
                 if not math.isfinite(amount) or not 0<=amount<=100:amount=1.0
-                raw=dict(raw,amount=amount)
+                raw=dict(raw,amount=amount,intensity=max(1,min(100,int(raw.get('intensity',100)))),
+                         sharpness=max(0,min(100,int(raw.get('sharpness',0)))))
             result.append(_step(identifier,action,bool(raw.get('enabled',True)),**{
-                key:raw[key] for key in ('count','amount','flatten') if key in raw
+                key:raw[key] for key in ('count','amount','flatten','intensity','sharpness') if key in raw
             }))
             used.add(identifier)
         recognition=_step('recognize','recognize',True)

@@ -63,8 +63,8 @@ class InstanceBroker:
             except FileNotFoundError:
                 pass
 
-    def start_or_forward(self, paths=(), new_document=False):
-        """Become the primary process, or forward this launch and return False."""
+    def start_or_forward(self, paths=(), new_document=False, allow_new_instance=False):
+        """Start the broker, forward file paths, or allow a direct empty launch."""
         if self._acquire_lock():
             self._token = secrets.token_urlsafe(32)
             self.requests_dir.mkdir(parents=True, exist_ok=True)
@@ -82,6 +82,8 @@ class InstanceBroker:
 
         deadline = time.monotonic() + 6.0
         request_paths = [str(path) for path in paths if path]
+        if allow_new_instance and not request_paths:
+            return True
         while time.monotonic() < deadline:
             try:
                 endpoint = json.loads(self.endpoint_path.read_text(encoding='utf-8'))

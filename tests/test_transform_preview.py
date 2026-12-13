@@ -67,6 +67,24 @@ class TransformPreviewTests(unittest.TestCase):
         self.assertEqual(preview.size,(box[2]-box[0],box[3]-box[1]))
         self.assertEqual(preview.tobytes(),expected.crop(box).tobytes())
 
+    def test_preview_uses_the_same_advanced_blending_as_the_document(self):
+        document=Document(Image.new('RGBA',(2,1),(100,100,100,255)))
+        active=Layer('Active',Image.new('RGBA',(2,1),(128,128,128,255)),identity='active',
+                     blend_mode='multiply')
+        document.layers.append(active);document.active=1
+        candidate=Layer('Active',Image.new('RGBA',(2,1),(200,180,160,255)),identity='active',
+                        blend_mode='multiply')
+        studio=Studio.__new__(Studio);studio.doc=document;studio.only_selected=Value(False)
+        studio.selected_layer_ids=set();studio.selected_layer_revision=0
+        studio.free_transform_state={'identity':'active'}
+        studio.free_transform_result=lambda:(candidate,None,(0,0,2,1))
+
+        preview,_=Studio.free_transform_preview(studio)
+
+        expected_document=document.snapshot_for_composition()
+        expected_document.layers[1]=candidate
+        self.assertEqual(preview.tobytes(),expected_document.composite().tobytes())
+
     def test_drag_preview_composes_at_screen_resolution_and_clips_to_viewport(self):
         document=Document(Image.new('RGBA',(24,18)))
         lower=Layer('Lower',Image.new('RGBA',(14,12)),x=1,y=2,identity='lower')

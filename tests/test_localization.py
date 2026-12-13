@@ -24,6 +24,14 @@ class LocalizationTests(unittest.TestCase):
                 self.assertNotEqual(localization.tr("Sposta selezione"), "Sposta selezione", code)
                 self.assertNotEqual(localization.tr("Lingua"), "Lingua", code)
 
+    def test_jpeg_loss_warning_is_translated_in_every_language(self):
+        phrases=("JPEG usa compressione con perdita e può ridurre la qualità dell’immagine.",
+                 "Il PDF rasterizza l’immagine e usa compressione JPEG con perdita, anche con qualità alta.")
+        for code,_name in localization.LANGUAGES:
+            localization.set_language(code)
+            if code!="it":
+                for phrase in phrases:self.assertNotEqual(localization.tr(phrase),phrase,(code,phrase))
+
     def test_release_brand_and_layer_actions_are_localized_safely(self):
         phrases = (
             "☕ Dona", "Riconosci IA", "Rimuovi sfondo", "Upscale IA",
@@ -41,6 +49,52 @@ class LocalizationTests(unittest.TestCase):
                     self.assertIn("AutomAzioneHC", translated, (code, source, translated))
             for phrase in phrases:
                 self.assertNotEqual(localization.tr(phrase), phrase, (code, phrase))
+
+    def test_clone_panel_labels_and_values_are_translated_in_every_language(self):
+        phrases = (
+            "Timbro clone", "Alt+clic sulla tela imposta la sorgente.", "Campiona da",
+            "Livello attivo", "Attivo e inferiori", "Tutti i livelli visibili",
+            "Allineato tra i tratti", "Ritaglia alla selezione", "Spostamento sorgente (px)",
+            "Scala campione (%)", "Modalità fusione", "Normale", "Scurisci", "Schiarisci",
+            "Moltiplica", "Scolora", "Sovrapponi", "Differenza", "Inverti colori campionati",
+            "Sovrapposizione sorgente", "Mostra anteprima della sorgente",
+            "Opacità sovrapposizione (%)", "Nascondi durante la pennellata", "Pennellata clone",
+            "Dimensione (px)", "Opacità (%)", "Durezza (%)", "Flusso (%)", "Spaziatura (%)",
+            "Forma punta", "Rotonda", "Quadrata", "Diamante", "Calligrafica",
+            "Rotazione e riflessione", "Flip ↔", "Flip ↕", "Rotazione °", "Azzera trasformazione",
+            "Ctrl+Z annulla un tratto.",
+        )
+        for code, _name in localization.LANGUAGES:
+            if code == "it":
+                continue
+            localization.set_language(code)
+            same_spelling = {"Diamante": {"es", "pt-BR"}}
+            missing = [
+                ascii(phrase) for phrase in phrases
+                if localization.tr(phrase) == phrase and code not in same_spelling.get(phrase, set())
+            ]
+            self.assertFalse(missing, f"{code}: untranslated clone-panel strings: {missing}")
+
+    def test_brush_panel_labels_and_preset_names_are_translated_in_every_language(self):
+        phrases = (
+            "Impostazioni pennello", "Pennelli", "Forma e dimensione", "Tratto",
+            "PRESET PENNELLO / GOMMA / CLONE", "Preset rapido", "Pennello morbido",
+            "Pennello duro", "Matita", "Aerografo", "Pennino calligrafico", "Quadrato netto",
+            "Nome del preset da salvare", "Salva preset", "Elimina", "Anteprima pennello",
+            "Dimensione (px)", "Opacità (%)", "Durezza (%)", "Durezza (0 = sfumato · 100 = netto)",
+            "Flusso (%)", "Spaziatura (%)", "Forma punta", "Rotonda", "Quadrata", "Diamante",
+            "Calligrafica", "Netto", "Graduale",
+        )
+        same_spelling = {"Diamante": {"es", "pt-BR"}, "Matita": {"es"}}
+        for code, _name in localization.LANGUAGES:
+            if code == "it":
+                continue
+            localization.set_language(code)
+            missing = [
+                ascii(phrase) for phrase in phrases
+                if localization.tr(phrase) == phrase and code not in same_spelling.get(phrase, set())
+            ]
+            self.assertFalse(missing, f"{code}: untranslated brush-panel strings: {missing}")
 
     def test_external_component_copy_is_localized_without_translating_names(self):
         from external_components import COMPONENTS
@@ -122,7 +176,7 @@ class LocalizationTests(unittest.TestCase):
             self.assertEqual(localization.tr("AutomAzioneHC"), "AutomAzioneHC", code)
 
     def test_history_session_hint_never_mentions_photoshop(self):
-        source = "La cronologia è della sessione: chiudendo il documento si azzera."
+        source = "La cronologia viene salvata insieme al file di progetto."
         for code, _name in localization.LANGUAGES:
             localization.set_language(code)
             hint = localization.tr(source)

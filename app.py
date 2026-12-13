@@ -1,9 +1,11 @@
 """AutomAzioneHC: AI selection and an editable RGBA layer document. GPL-3.0-or-later."""
 import os
+import math
 import queue
 import threading
 import time
 import json
+import zipfile
 import uuid
 import webbrowser
 from bisect import bisect_left,bisect_right
@@ -20,23 +22,29 @@ if (ROOT/'tcl').exists():
     os.environ['TCL_LIBRARY']=str(ROOT/'tcl'/'tcl8.6')
     os.environ['TK_LIBRARY']=str(ROOT/'tcl'/'tk8.6')
 import tkinter as tk
-from tkinter import ttk,filedialog,messagebox,simpledialog,colorchooser
+from tkinter import ttk,filedialog,messagebox,simpledialog
+import color_picker as colorchooser
 from engine import Engine,MODELS,load_image,adjust_mask,compose,selection,checkerboard,combine_selection,combine_selection_region
 from external_components import MissingComponentError
 from editor import (Document,Layer,cache_layer_alpha_info,layer_has_alpha_in_box,
                     color_range_mask,polygon_bounds,polygon_selection,
                     color_intensity_layer_selection,_feather_mask_patch,MAX_PIXELS,
-                    transform_selection,start_polygon_rasterizer_warmup)
+                    transform_selection,start_polygon_rasterizer_warmup,
+                    brush_stroke_needs_coverage_state,brush_tip_outline,
+                    stabilize_brush_point)
 from automation import automate_layer,cleanup_parameters
 from session_video import save_session,load_session
+from history_archive import read_edit_history,HistoryMemoryError
 from content_fill import reconstruct
 from video_tools import VideoBatchInterrupted,extract_video,process_frames,chosen_frames,overlay_frames,crop_frames,overlay_document,_atomic_json
 from video_frame_cache import VideoFramePrefetchCache
 from panel_layout import (normalize_window_geometry,panel_insertion_index,
-                          move_panel_group as move_panel_group_layout,normalize_panel_layout)
+                          move_panel_group as move_panel_group_layout,normalize_panel_layout,
+                          prepare_startup_panel_layout,PANEL_LAYOUT_VERSION)
 from tool_layout import drag_threshold_reached,normalize_tool_order,reorder_tool
 from chrome_layout import (chrome_dock_locations,chrome_is_horizontal,
                            panel_dock_edge_target,root_edge_target)
+from export_formats import EXPORT_FORMATS,export_warning,save_export,save_gif_animation
 
 DELETION_COLORS=[('Giallo','#ffe000'),('Verde','#20d050'),('Rosso','#ff3030'),('Blu','#3060ff'),('Arancione','#ff9000'),('Viola','#b040ef'),('Rosa','#ff69b4'),('Celeste','#60d8ff'),('Marrone','#985020'),('Grigio','#909090')]
 PAINT_COLORS=['#111111','#555555','#999999','#ffffff',
@@ -48,13 +56,171 @@ PAINT_COLORS=['#111111','#555555','#999999','#ffffff',
 PAINT_COLOR_NAMES=['Nero','Grigio scuro','Grigio','Bianco','Borgogna','Rosso','Corallo','Arancione',
                    'Giallo','Giallo chiaro','Verde','Verde brillante','Petrolio','Ciano','Azzurro','Blu',
                    'Indaco','Viola','Magenta','Rosa','Marrone','Caramello','Beige','Grigio azzurro']
+CONTEXT_PANEL_NAMES=('Strumento','Storia')
 PANEL_DEFAULT_GROUPS={'Livelli':'items','Video':'items','IA':'tools','Proprietà':'tools',
-                      'Selezione':'tools','Automazioni':'tools','Cartella':'tools','Storia':'tools'}
+                      'Selezione':'tools','Strumento':'context',
+                      'Automazioni':'tools','Cartella':'tools','Storia':'context'}
 PANEL_DEFAULT_ORDER={'items':['Livelli','Video'],
-                     'tools':['IA','Proprietà','Selezione','Automazioni','Cartella','Storia']}
+                     'tools':['IA','Proprietà','Selezione','Automazioni','Cartella'],
+                     'context':['Strumento','Storia']}
+PANEL_DEFAULT_GROUPS['Stili']='tools'
+PANEL_DEFAULT_ORDER['tools'].insert(2,'Stili')
 ZOOM_PREVIEW_MIN_INTERVAL=1/30
 LASSO_MARKER_TILE_THRESHOLD=256
 LASSO_MARKER_TILE_SIZE=128
+
+class CommandProgressBar(tk.Canvas):
+    """Three-pixel command-bar progress track, independent of ttk theme sizing."""
+    def __init__(self,master,maximum=100,length=48,mode='determinate',**kwargs):
+        self.maximum=max(1.0,float(maximum));self.value=0.0;self.mode=mode
+        self._offset=0;self._timer=None;self._interval=50
+        super().__init__(master,width=length,height=3,bg='#1f2226',bd=0,
+                         highlightthickness=0,takefocus=0,**kwargs)
+        self._fill=self.create_rectangle(0,0,0,3,fill='#9225b8',outline='',width=0)
+        self.bind('<Configure>',self._on_resize,add='+')
+
+    def configure(self,cnf=None,**kwargs):
+        mode=kwargs.pop('mode',None);maximum=kwargs.pop('maximum',None)
+        length=kwargs.pop('length',None)
+        if maximum is not None:self.maximum=max(1.0,float(maximum))
+        if mode is not None:
+            self.mode=mode
+            if mode!='indeterminate':self.stop()
+        if length is not None:kwargs['width']=max(1,int(length))
+        result=super().configure(cnf,**kwargs)
+        self._redraw()
+        return result
+
+    config=configure
+
+    def __getitem__(self,key):
+        return self.value if key=='value' else super().__getitem__(key)
+
+    def __setitem__(self,key,value):
+        if key=='value':
+            try:self.value=max(0.0,min(self.maximum,float(value)))
+            except (TypeError,ValueError):self.value=0.0
+            self._redraw()
+            return
+        super().__setitem__(key,value)
+
+    def start(self,interval=None):
+        if interval is not None:self._interval=max(1,int(interval))
+        self.mode='indeterminate'
+        if self._timer is None:
+            self._offset=-max(8,self.winfo_width()//5)
+            self._animate()
+
+    def stop(self):
+        if self._timer is not None:
+            try:self.after_cancel(self._timer)
+            except tk.TclError:pass
+            self._timer=None
+
+    def _on_resize(self,_event=None):
+        self._redraw()
+
+    def _redraw(self):
+        if not hasattr(self,'_fill'):return
+        width=max(0,self.winfo_width())
+        if self.mode=='indeterminate':
+            segment=max(8,width//5);left=self._offset
+            right=left+segment
+        else:
+            left=0;right=width*self.value/self.maximum
+        self.coords(self._fill,left,0,right,3)
+        self.itemconfigure(self._fill,state=('normal' if right>left else 'hidden'))
+
+    def _animate(self):
+        self._timer=None
+        if self.mode!='indeterminate':return
+        width=max(1,self.winfo_width());segment=max(8,width//5)
+        self._offset+=max(2,width//30)
+        if self._offset>width:self._offset=-segment
+        self._redraw()
+        self._timer=self.after(self._interval,self._animate)
+
+
+class StartupSplash:
+    """Small branded startup screen shown while the main window is prepared."""
+    def __init__(self,root):
+        self.root=root;self._closing=False;self._animation_after=None;self._offset=0
+        self.window=tk.Toplevel(root)
+        self.window.overrideredirect(True)
+        self.window.configure(bg='#9225b8')
+        try:self.window.attributes('-topmost',True)
+        except tk.TclError:pass
+        shell=tk.Frame(self.window,bg='#9225b8',padx=1,pady=1)
+        shell.pack(fill='both',expand=True)
+        body=tk.Frame(shell,bg='#25272d',padx=24,pady=20)
+        body.pack(fill='both',expand=True)
+        self.logo_image=None
+        try:
+            with Image.open(ROOT/'assets'/'automazionehc-mark.png') as source:
+                logo=ImageOps.contain(source.convert('RGBA'),(82,82),Image.Resampling.LANCZOS)
+            self.logo_image=ImageTk.PhotoImage(logo,master=self.window)
+            tk.Label(body,image=self.logo_image,bg='#25272d',bd=0).pack(pady=(0,7))
+        except (OSError,tk.TclError):
+            pass
+        tk.Label(body,text='AutomAzioneHC',
+                 bg='#25272d',fg='#f4f4f5',font=('Segoe UI',16,'bold')).pack()
+        self.status=tk.Label(body,text='Avvio in corso…',bg='#25272d',fg='#c6c8cf',
+                             font=('Segoe UI',9))
+        self.status.pack(pady=(12,8))
+        self.track=tk.Canvas(body,width=300,height=5,bg='#191a1f',bd=0,
+                             highlightthickness=0,takefocus=0)
+        self.track.pack(fill='x')
+        self.track.create_rectangle(0,0,300,5,fill='#191a1f',outline='',tags='track')
+        self.track.create_rectangle(0,0,52,5,fill='#b52bd4',outline='',tags='fill')
+        self.window.update_idletasks()
+        width=max(360,self.window.winfo_reqwidth());height=max(220,self.window.winfo_reqheight())
+        x=max(0,(root.winfo_screenwidth()-width)//2);y=max(0,(root.winfo_screenheight()-height)//2)
+        self.window.geometry(f'{width}x{height}+{x}+{y}')
+        self.window.deiconify();self.window.lift()
+        self._animate()
+
+    def present(self):
+        try:
+            self.window.update_idletasks()
+            self.window.update()
+        except tk.TclError:pass
+
+    def set_status(self,message):
+        try:
+            if self.window.winfo_exists():self.status.configure(text=str(message))
+        except tk.TclError:pass
+
+    def _animate(self):
+        self._animation_after=None
+        try:
+            if not self.window.winfo_exists() or self._closing:return
+            width=max(1,self.track.winfo_width());segment=max(36,width//6)
+            self._offset+=max(4,width//36)
+            if self._offset>width:self._offset=-segment
+            self.track.coords('fill',self._offset,0,self._offset+segment,5)
+            self._animation_after=self.window.after(35,self._animate)
+        except tk.TclError:pass
+
+    def finish(self,callback):
+        if self._closing:return
+        self._closing=True;self.set_status('Pronto')
+        try:
+            self.track.coords('fill',0,0,max(1,self.track.winfo_width()),5)
+            self.window.after(120,lambda:self._close_and_call(callback))
+        except tk.TclError:self._close_and_call(callback)
+
+    def _close_and_call(self,callback):
+        self.close()
+        callback()
+
+    def close(self):
+        if self._animation_after is not None:
+            try:self.window.after_cancel(self._animation_after)
+            except tk.TclError:pass
+            self._animation_after=None
+        try:
+            if self.window.winfo_exists():self.window.destroy()
+        except tk.TclError:pass
 
 def zoom_preview_due(last_render,now):
     return last_render is None or now-last_render>=ZOOM_PREVIEW_MIN_INTERVAL-1e-9
@@ -156,7 +322,7 @@ def selection_outline_contour_path(contour):
 
 from upscale_ui import UpscaleUI
 from tool_icons import TOOLS,tool_images,ToolTip,COLOR_INTENSITY_TOOL
-from lasso_modes import LASSO_SHARED_TOOL,LASSO_INDEPENDENT_TOOL,LEGACY_LASSO_TOOL,is_lasso_tool,lasso_tool_for_scope
+from lasso_modes import LASSO_SHARED_TOOL,LASSO_INDEPENDENT_TOOL,LEGACY_LASSO_TOOL,LASSO_TOOLS,is_lasso_tool,lasso_tool_for_scope
 from wand_modes import (LEGACY_WAND_TOOL,WAND_SHARED_TOOL,WAND_INDEPENDENT_TOOL,
                         WAND_TOOLS,is_wand_tool,independent_scope_for_wand,wand_tool_for_scope)
 from brush_presets import BrushPresetUI
@@ -169,17 +335,25 @@ from magnetic_lasso import magnetic_trace
 from lasso_presets import LassoPresetUI
 from input_modifiers import ALT_MASK
 from lasso_angles import LassoAngleUI
+from brush_lines import BrushLineUI
+import brush_dynamics
+import brush_effects
 from selection_transform_ui import SelectionTransformUI
 from layer_documents import LayerDocumentsUI,LAYER_TRANSFORM_COMMANDS
-from advanced_editing import AdvancedEditingUI
+from layer_styles_ui import LayerStylesUI
+from advanced_editing import AdvancedEditingUI,clone_overlay_patch
 from command_palette import CommandPalette
 from help_center import HelpCenter
+from shortcuts import (load_bindings as load_shortcut_bindings,
+                       install as install_shortcuts,
+                       show_settings as show_shortcut_settings,
+                       MENU_SHORTCUT_ACTIONS)
 from document_tabs import APP_VARIANT_TITLE,path_key,tab_bounds_at
 from project_format import PROJECT_EXTENSION, is_project_file
 import localization
 
 
-class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,FolderBatchUI,PresetUI,LassoPresetUI,BrushPresetUI,LassoAngleUI):
+class Studio(BrushLineUI,AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,FolderBatchUI,PresetUI,LassoPresetUI,BrushPresetUI,LassoAngleUI,LayerStylesUI):
     @property
     def selected_layer_ids(self):
         return self._selected_layer_ids
@@ -190,8 +364,25 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         self._selected_layer_ids=identities if isinstance(identities,set) else set(identities)
         self.selected_layer_revision=0 if previous is None else getattr(self,'selected_layer_revision',0)+1
 
+    @staticmethod
+    def add_resize_grip_indicator(grip,edge,color='#b62bd6'):
+        """Keep a forgiving hit area but draw only one-pixel resize lines."""
+        if 'n' in edge:
+            line=tk.Frame(grip,bg=color,bd=0,highlightthickness=0)
+            line.place(relx=0,rely=0,relwidth=1,height=1)
+        if 's' in edge:
+            line=tk.Frame(grip,bg=color,bd=0,highlightthickness=0)
+            line.place(relx=0,rely=1,relwidth=1,height=1,y=-1)
+        if 'w' in edge:
+            line=tk.Frame(grip,bg=color,bd=0,highlightthickness=0)
+            line.place(relx=0,rely=0,relheight=1,width=1)
+        if 'e' in edge:
+            line=tk.Frame(grip,bg=color,bd=0,highlightthickness=0)
+            line.place(relx=1,rely=0,relheight=1,width=1,x=-1)
+
     def __init__(self,root):
         self.root=root;root.title(APP_VARIANT_TITLE)
+        self.shortcut_bindings=load_shortcut_bindings();self.menu_shortcut_items=[]
         root.bind('<Destroy>',self.close_video_frame_prefetch,add='+')
         self.brand_mark=None;self.window_icon_images=()
         try:
@@ -260,11 +451,20 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         self.show_unselected=tk.BooleanVar(value=True)
         self.deletion_color_enabled=[tk.BooleanVar(value=True) for _ in DELETION_COLORS];self.deletion_detail=tk.IntVar(value=10);self.lasso_strength=tk.IntVar(value=100);self.selection_percent_label=tk.StringVar(value='Selezione sotto cursore: —')
         self.selection_antialias=tk.BooleanVar(value=True);self.selection_feather=tk.DoubleVar(value=0)
+        self.selection_feather_intensity=tk.IntVar(value=100)
+        self.selection_feather_sharpness=tk.IntVar(value=0)
+        self.wand_advanced=tk.BooleanVar(value=False)
+        self.wand_keep_colors=tk.BooleanVar(value=False)
+        self.wand_limit=tk.StringVar(value='1')
         self.selection_feather_lasso=tk.BooleanVar(value=False);self.selection_feather_wand=tk.BooleanVar(value=False)
         self.free_transform_state=None
         self.ai_adjust_cache=None;self.ai_preview_cache=None
         self.display_cache_key=None;self.display_cache_refs=None
         self.wand_tolerance=tk.IntVar(value=32);self.wand_contiguous=tk.BooleanVar(value=True);self.wand_mode=tk.StringVar(value='Nuova selezione')
+        self.wand_weighted=tk.BooleanVar(value=False)
+        self.wand_falloff=tk.IntVar(value=100)
+        self.wand_channels={key:tk.BooleanVar(value=key in ('r','g','b'))
+                            for key in ('r','g','b','hue','gray','lighter','darker')}
         self.preview_selection=tk.BooleanVar(value=False)
         self.preview_ai=tk.BooleanVar(value=True)
         self.status=tk.StringVar(value='Trascina un’immagine sulla tela per aggiungerla come livello; trascinala sulla barra delle schede per aprirla in un nuovo documento.')
@@ -275,6 +475,7 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         # Keep the traditional hard default, but let the hardness slider work
         # immediately: “Netto” remains an explicit override in paint_at().
         self.brush_hardness=tk.IntVar(value=100);self.brush_edge=tk.StringVar(value='Graduale');self.brush_tip=tk.StringVar(value='Rotonda')
+        self.brush_stabilization=tk.IntVar(value=0);self.brush_cursor_angle=0.0;self.paint_smoothed_point=None
         self.brush_spacing=tk.IntVar(value=0);self.brush_flow=tk.IntVar(value=100)
         self.clone_rotation=tk.DoubleVar(value=0.0)
         self.clone_flip_horizontal=tk.BooleanVar(value=False);self.clone_flip_vertical=tk.BooleanVar(value=False)
@@ -292,6 +493,9 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         self.ruler_redraw_id=None;self.ruler_tick_size=1;self.guide_drag_state=None
         self.ruler_snap_latches={'vertical':None,'horizontal':None}
         self.layer_opacity=tk.IntVar(value=100);self.opacity_stroke=None
+        self.layer_blend_mode=tk.StringVar(value='Normale');self.layer_lock_pixels=tk.BooleanVar(value=False)
+        self.layer_lock_alpha=tk.BooleanVar(value=False);self.layer_lock_position=tk.BooleanVar(value=False)
+        self.layer_clip_to_below=tk.BooleanVar(value=False);self.layer_options_sync=False
         self.video_resume=None
         self.video_info=None;self.video_results={};self.video_current=None;self.video_document=None;self.video_mode='original'
         self.video_stop=threading.Event();self.video_every=tk.StringVar(value='1');self.video_start=tk.StringVar(value='1');self.video_end=tk.StringVar(value='1')
@@ -322,6 +526,8 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
                         bordercolor='#c851ed',font=('Segoe UI',9,'bold'),relief='flat')
         style.map('Donate.TButton',background=[('pressed','#6e168e'),('active','#ad37d2')],
                   foreground=[('disabled','#d4c7da')],bordercolor=[('focus','#20d9f2')])
+        style.configure('CommandProgress.TLabel',background='#333333',foreground=text_color,
+                        font=('Segoe UI',7))
         style.configure('TNotebook',background=canvas_bg,bordercolor=border,tabmargins=(2,2,2,0))
         style.configure('TNotebook.Tab',padding=(5,4),font=('Segoe UI',8),background=surface_raised,foreground=muted_text,
                         bordercolor=border,lightcolor=surface_raised,darkcolor=canvas_bg)
@@ -342,7 +548,8 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         style.configure('TSpinbox',fieldbackground='#1f2226',foreground=text_color,
                         background=surface_raised,bordercolor=border,lightcolor=surface_raised,darkcolor='#24272c')
         style.configure('Horizontal.TProgressbar',thickness=5,background=accent,troughcolor='#1f2226')
-        style.configure('TPanedwindow',background=canvas_bg)
+        style.configure('TPanedwindow',background='#46515b')
+        style.configure('Sash',sashthickness=12,gripcount=8)
         style.configure('DockTarget.TFrame',background='#263b48',relief='solid',borderwidth=1)
         root.option_add('*Scale.background',surface);root.option_add('*Scale.foreground',text_color)
         root.option_add('*Scale.troughColor','#1f2226');root.option_add('*Listbox.background','#1f2226')
@@ -378,15 +585,27 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         self.ai_preview_indicator_visible=False
         self.commandbar_rows[0].append(self.ai_preview_indicator)
         self.progress_text=tk.StringVar(master=root,value='')
+        self.total_progress_text=tk.StringVar(master=root,value='')
         self.commandbar_progress_visible=False;self.progress_hide_after=None
-        self.commandbar_progress_frame=tk.Frame(top,bg='#333333',width=270,height=28)
-        self.commandbar_progress_frame.pack_propagate(False)
+        self.commandbar_total_progress_visible=False
+        self.commandbar_progress_item_caption='Livello'
+        self.commandbar_progress_frame=tk.Frame(top,bg='#333333',width=270,height=24)
+        self.commandbar_progress_frame.pack_propagate(False);self.commandbar_progress_frame.grid_propagate(False)
+        self.commandbar_progress_frame.grid_columnconfigure(1,weight=1)
+        self.commandbar_progress_frame.grid_rowconfigure(0,weight=1)
         self.commandbar_progress_label=ttk.Label(self.commandbar_progress_frame,
-                  textvariable=self.progress_text,width=4,anchor='w')
-        self.commandbar_progress_label.pack(side='left',padx=(0,4))
-        self.phase_progress=ttk.Progressbar(self.commandbar_progress_frame,mode='determinate',
-                                            maximum=100,length=48)
-        self.phase_progress.pack(side='left',fill='x',expand=True,padx=(0,4))
+                  textvariable=self.progress_text,width=4,anchor='w',style='CommandProgress.TLabel')
+        self.commandbar_progress_label.grid(row=0,column=0,sticky='w',padx=(3,4),pady=0)
+        self.phase_progress=CommandProgressBar(self.commandbar_progress_frame,mode='determinate',
+                                               maximum=100,length=48)
+        self.phase_progress.grid(row=0,column=1,sticky='ew',padx=(0,4),pady=0)
+        self.commandbar_total_progress_label=ttk.Label(self.commandbar_progress_frame,
+                  textvariable=self.total_progress_text,width=4,anchor='w',style='CommandProgress.TLabel')
+        self.commandbar_total_progress_label.grid(row=1,column=0,sticky='w',padx=(3,4),pady=0)
+        self.commandbar_total_progress=CommandProgressBar(self.commandbar_progress_frame,mode='determinate',
+                                                          maximum=100,length=48)
+        self.commandbar_total_progress.grid(row=1,column=1,sticky='ew',padx=(0,4),pady=0)
+        self.commandbar_total_progress_label.grid_remove();self.commandbar_total_progress.grid_remove()
         add_commandbar_widget(self.commandbar_progress_frame,side='right',padx=4,visible=False)
         self.commandbar_rows[2].append(self.commandbar_progress_frame)
         for text,cmd in [('Nuovo',self.new_project),('Apri…',self.open),('Salva',self.save_project),('Esporta…',self.export)]:
@@ -477,10 +696,12 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         self.toolbox_help=ttk.Label(rail,text='Tasto centrale:\nsposta la vista\n\nRotella: zoom\nCtrl+rotella: ↔\nShift+rotella: ↕',wraplength=85,foreground='#aaaaaa')
         self.toolbox_help.pack(anchor='w',padx=6,pady=10)
         self.workspace=ttk.Panedwindow(body,orient='horizontal');self.workspace.pack(fill='both',expand=True)
-        main=ttk.Frame(self.workspace);self.workspace.add(main,weight=3)
-        host=ttk.Frame(self.workspace,width=390);self.workspace.add(host,weight=0)
+        main=ttk.Frame(self.workspace);self.workspace_main=main;self.workspace.add(main,weight=3)
+        host=ttk.Frame(self.workspace,width=390);self.workspace.add(host,weight=1)
+        self.workspace.pane(main,weight=3)
+        self.workspace.pane(host,weight=1)
         self.panel_dock_frame=host;self.panel_group_side='right';self.panel_group_floating=False
-        self.panel_group_geometry=None;self.panel_group_drag_state=None
+        self.panel_group_geometry=None;self.panel_group_drag_state=None;self.panel_group_resize_state=None
         group_header=ttk.Frame(host,padding=(4,2));group_header.pack(fill='x')
         self.panel_group_handle=ttk.Label(group_header,text='⠿  PANNELLI · VIDEO / LIVELLI',
             foreground='#20d9f2',font=('Segoe UI',8,'bold'),cursor='fleur')
@@ -491,8 +712,31 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         self.panel_group_handle.bind('<Button-3>',self.panel_group_menu)
         self.panel_group_dock_button.bind('<Button-3>',self.panel_group_menu)
         self.panel_group_close_callback=None
+        # Resize handles are used while the whole Video/Layers dock floats.
+        # When docked, the PanedWindow sash remains the resize control.
+        self.panel_group_resize_edges={}
+        for edge,cursor in (('n','sb_v_double_arrow'),('s','sb_v_double_arrow'),
+                            ('e','sb_h_double_arrow'),('w','sb_h_double_arrow'),
+                            ('nw','size_nw_se'),('ne','size_ne_sw'),('sw','size_ne_sw'),('se','size_nw_se')):
+            grip=tk.Frame(host,bg='#333333',bd=0,highlightthickness=0,cursor=cursor)
+            self.add_resize_grip_indicator(grip,edge)
+            grip.bind('<ButtonPress-1>',lambda event,side=edge:self.panel_group_resize_start(event,side))
+            self.panel_group_resize_edges[edge]=grip
         self.panel_dock_layout=ttk.Frame(host);self.panel_dock_layout.pack(fill='both',expand=True)
-        self.panel_dock_layout.rowconfigure(1,weight=1);self.panel_dock_layout.columnconfigure(1,weight=1)
+        self.panel_dock_layout.rowconfigure(1,weight=1)
+        self.panel_dock_layout.columnconfigure(0,weight=0)
+        self.panel_dock_layout.columnconfigure(1,weight=1,minsize=240)
+        self.panel_dock_layout.columnconfigure(2,weight=0)
+        # This notebook is an unmapped parking owner for the movable palette.
+        # Keeping it out of panel_dock_layout prevents it changing Video/Layers.
+        self.panel_context_dock=ttk.Frame(host,width=290,height=360)
+        self.panel_context_notebook=ttk.Notebook(self.panel_context_dock)
+        self.panel_context_visible=tk.BooleanVar(master=root,value=False)
+        # The contextual icon strip is a separate PanedWindow pane, never a
+        # child of the Video/Layers dock. It can sit beside that dock without
+        # becoming part of its width or tab group.
+        self.panel_context_rail=ttk.Frame(self.workspace,width=48,padding=(3,5))
+        self.panel_context_rail.pack_propagate(False)
         # Top/bottom slots belong inside Video/Layers. Left/right slots are
         # separate workspace panes, so a toolbar docks beside the whole group
         # instead of covering its tabs and content.
@@ -506,38 +750,103 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         self.panel_dock_slots['alto'].grid(row=0,column=1,sticky='ew')
         self.panel_dock_slots['centro'].grid(row=1,column=1,sticky='nsew')
         self.panel_dock_slots['basso'].grid(row=2,column=1,sticky='ew')
+        self.context_options_button=tk.Button(self.panel_context_rail,command=self.context_options_icon_click,
+            width=34,height=34,bd=1,relief='raised',bg='#29323a',activebackground='#435665',
+            highlightthickness=1,highlightbackground='#20d9f2',cursor='hand2')
+        self.context_options_button.bind('<ButtonPress-1>',self.context_options_icon_press,add='+')
+        self.context_options_button.bind('<ButtonRelease-1>',
+            lambda event:self.context_icon_release(event),add='+')
+        self.context_options_button.pack(padx=1,pady=(0,5))
+        self.context_options_tooltip=ToolTip(self.context_options_button,
+            localization.tr('Opzioni dello strumento attivo'))
+        self.tool_tips.append(self.context_options_tooltip)
+        history_image=Image.new('RGBA',(36,36),(0,0,0,0));history_draw=ImageDraw.Draw(history_image)
+        history_draw.arc((6,6,30,30),48,330,fill='#20d9f2',width=2)
+        history_draw.polygon(((5,9),(12,9),(8,15)),fill='#20d9f2')
+        history_draw.line(((18,11),(18,18),(23,21)),fill='#e8f4f8',width=2)
+        self.history_panel_icon=ImageTk.PhotoImage(history_image,master=root)
+        history_button=tk.Button(self.panel_context_rail,image=self.history_panel_icon,
+            command=lambda:self.context_panel_icon_click('Storia'),width=34,height=34,bd=1,relief='raised',
+            bg='#29323a',activebackground='#435665',highlightthickness=1,
+            highlightbackground='#7699b8',cursor='hand2')
+        history_button.bind('<ButtonPress-1>',lambda event:self.context_panel_icon_press(event,'Storia'),add='+')
+        history_button.bind('<ButtonRelease-1>',
+            lambda event:self.context_icon_release(event,'Storia'),add='+')
+        history_button.image=self.history_panel_icon
+        self.history_panel_button=history_button
+        self.history_panel_tooltip=ToolTip(history_button,localization.tr('Storia'))
+        self.tool_tips.append(self.history_panel_tooltip)
         self.dock=ttk.Panedwindow(self.panel_dock_slots['centro'],orient='vertical');self.dock.pack(fill='both',expand=True)
         upper=ttk.Frame(self.dock,height=370);lower=ttk.Frame(self.dock,height=380)
-        self.dock.add(upper,weight=1);self.dock.add(lower,weight=1)
+        self.dock.add(upper,weight=3);self.dock.add(lower,weight=2)
+        self.dock.pane(upper,weight=3)
+        self.dock.pane(lower,weight=2)
+        self.paned_sash_drag=None
+        self.bind_paned_sash_resize(self.workspace,'horizontal')
+        self.bind_paned_sash_resize(self.dock,'vertical')
         self.item_panels=ttk.Notebook(upper);self.item_panels.pack(fill='both',expand=True)
         notebook=ttk.Notebook(lower);notebook.pack(fill='both',expand=True)
         self.panels=notebook;self.panel_tabs={}
-        self.panel_home={};self.panel_groups={};self.panel_order={'items':[],'tools':[]}
-        self.panel_visibility={};self.panel_headers={};self.panel_dock_buttons={};self.panel_close_buttons={};self.panel_drag_handles={};self.panel_scroll_canvases={};self.panel_close_callbacks={}
-        self.panel_floating={};self.panel_geometry={};self.panel_layout_save_after=None
-        self.panel_drag_state=None
+        self.panel_home={};self.panel_groups={};self.panel_order={'items':[],'tools':[],'context':[]}
+        self.panel_visibility={};self.panel_headers={};self.panel_header_titles={};self.panel_header_icons={};self.panel_dock_buttons={};self.panel_close_buttons={};self.panel_drag_handles={};self.panel_scroll_canvases={};self.panel_scrollbars={};self.panel_close_callbacks={};self.panel_resize_grips={};self.panel_resize_edges={}
+        self.panel_floating={};self.panel_popovers=set();self.panel_collapsed=set();self.panel_geometry={};self.panel_layout_save_after=None
+        self.panel_drag_state=None;self.panel_resize_state=None
         def make_panel(name,icon=None):
-            owner=self.item_panels if name in ('Livelli','Video') else notebook
+            owner=(self.item_panels if name in ('Livelli','Video') else
+                   self.panel_context_notebook if name in CONTEXT_PANEL_NAMES else notebook)
             tab=tk.Frame(host,bg='#333333');owner.add(tab,text=self.dock_tab_title(name));self.panel_tabs[name]=tab
-            group='items' if owner is self.item_panels else 'tools'
+            group=('items' if owner is self.item_panels else
+                   'context' if owner is self.panel_context_notebook else 'tools')
             self.panel_home[name]=owner;self.panel_groups[name]=group;self.panel_order[group].append(name)
-            self.panel_visibility[name]=tk.BooleanVar(master=root,value=True)
+            self.panel_visibility[name]=tk.BooleanVar(master=root,value=group!='context')
             header=ttk.Frame(tab)
             drag_handle=ttk.Label(header,text='⠿',foreground='#20d9f2',cursor='fleur',font=('Segoe UI',12,'bold'))
             drag_handle.pack(side='left',padx=(2,4));self.panel_drag_handles[name]=drag_handle
             drag_handle.bind('<ButtonPress-1>',lambda event,item=name:self.panel_drag_start(event,name=item))
+            header.bind('<ButtonPress-1>',lambda event,item=name:self.panel_drag_start(event,name=item))
             self.tool_tips.append(ToolTip(drag_handle,'Trascina la scheda per riordinarla o spostarla nell’altro gruppo; doppio clic per staccarla. Menu destro: chiudi o sposta. Visualizza la riapre.'))
-            if icon:ttk.Label(header,text=icon,font=('Segoe UI',12,'bold'),foreground='#25d9f2').pack(side='left',padx=(2,5))
-            ttk.Label(header,text=name,font=('Segoe UI',9,'bold')).pack(side='left',fill='x',expand=True)
-            dock_button=ttk.Button(header,text='↙ Riaggancia',command=lambda item=name:self.dock_panel(item))
+            if icon:
+                icon_button=tk.Button(header,command=lambda item=name:self.panel_header_icon_click(item),
+                    width=34,height=34,bd=1,relief='raised',bg='#29323a',activebackground='#435665',
+                    highlightthickness=1,highlightbackground='#20d9f2',cursor='hand2')
+                icon_button.bind('<ButtonPress-1>',
+                    lambda event,item=name:self.panel_drag_start(event,name=item),add='+')
+                self.panel_header_icons[name]=icon_button
+            title=ttk.Label(header,text=name,font=('Segoe UI',9,'bold'))
+            title.pack(side='left',fill='x',expand=True);self.panel_header_titles[name]=title
+            title.bind('<ButtonPress-1>',lambda event,item=name:self.panel_drag_start(event,name=item))
+            dock_button=ttk.Button(header,text='↙ Riaggancia',command=(
+                lambda item=name:(self.reattach_context_palette(item) if item in CONTEXT_PANEL_NAMES
+                                  else self.dock_panel(item))))
             dock_button.pack(side='right');self.panel_headers[name]=header;self.panel_dock_buttons[name]=dock_button
             close_button=ttk.Button(header,text='×',width=3,command=lambda item=name:self.hide_panel(item))
             close_button.pack(side='right');self.panel_close_buttons[name]=close_button
             tab.bind('<Configure>',lambda event,item=name:self.schedule_panel_layout_save(item),add='+')
             sc=tk.Canvas(tab,width=370,bg='#333333',highlightthickness=0)
             self.panel_scroll_canvases[name]=sc
-            scrollbar=ttk.Scrollbar(tab,orient='vertical',command=sc.yview);scrollbar.pack(side='right',fill='y')
+            scrollbar=ttk.Scrollbar(tab,orient='vertical',command=sc.yview);self.panel_scrollbars[name]=scrollbar;scrollbar.pack(side='right',fill='y')
             sc.pack(side='left',fill='both',expand=True);sc.configure(yscrollcommand=scrollbar.set)
+            grip=tk.Canvas(tab,width=16,height=16,bg='#333333',highlightthickness=0,
+                           cursor='size_nw_se')
+            grip.create_line(4,14,14,4,fill='#b62bd6',width=1)
+            grip.create_line(8,14,14,8,fill='#b62bd6',width=1)
+            grip.create_line(12,14,14,12,fill='#b62bd6',width=1)
+            grip.bind('<ButtonPress-1>',lambda event,item=name:self.panel_resize_start(event,item))
+            grip.bind('<B1-Motion>',self.panel_resize_motion,add='+')
+            grip.bind('<ButtonRelease-1>',self.panel_resize_release,add='+')
+            self.panel_resize_grips[name]=grip
+            edge_grips={}
+            for edge,cursor in (('n','sb_v_double_arrow'),('s','sb_v_double_arrow'),
+                                ('e','sb_h_double_arrow'),('w','sb_h_double_arrow'),
+                                ('nw','size_nw_se'),('ne','size_ne_sw'),('sw','size_ne_sw')):
+                edge_grip=tk.Frame(tab,bg='#333333',bd=0,highlightthickness=0,cursor=cursor)
+                self.add_resize_grip_indicator(edge_grip,edge)
+                edge_grip.bind('<ButtonPress-1>',lambda event,item=name,side=edge:self.panel_resize_start(event,item,side))
+                edge_grip.bind('<B1-Motion>',self.panel_resize_motion,add='+')
+                edge_grip.bind('<ButtonRelease-1>',self.panel_resize_release,add='+')
+                edge_grips[edge]=edge_grip
+            self.panel_resize_edges[name]=edge_grips
+            self.tool_tips.append(ToolTip(grip,'Trascina per ridimensionare il pannello'))
             panel=ttk.Frame(sc,padding=10);window=sc.create_window((0,0),window=panel,anchor='nw')
             self.panel_close_callbacks[name]=tab.register(lambda item=name:self.hide_panel(item))
             panel.bind('<Configure>',lambda e:sc.configure(scrollregion=sc.bbox('all')))
@@ -546,12 +855,15 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
             sc.bind('<MouseWheel>',scroll)
             return panel,sc,scroll
         layer_panel,layer_scroll,layer_wheel=make_panel('Livelli')
-        for panel_owner in (self.item_panels,self.panels):
+        for panel_owner in (self.item_panels,self.panels,self.panel_context_notebook):
             panel_owner.bind('<Button-3>',lambda event,owner=panel_owner:self.panel_tab_menu(event,owner),add='+')
             panel_owner.bind('<ButtonPress-1>',lambda event,owner=panel_owner:self.panel_drag_start(event,owner),add='+')
             panel_owner.bind('<Double-Button-1>',lambda event,owner=panel_owner:self.panel_tab_double_click(event,owner),add='+')
         ai_panel,ai_scroll,ai_wheel=make_panel('IA')
-        tool_panel,tool_scroll,tool_wheel=make_panel('Proprietà')
+        tool_panel,tool_scroll,tool_wheel=make_panel('Strumento','⚙')
+        property_panel,property_scroll,property_wheel=make_panel('Proprietà','◈')
+        style_panel,style_scroll,style_wheel=make_panel('Stili')
+        self.build_layer_styles_panel(style_panel)
         selection_panel,selection_scroll,selection_wheel=make_panel('Selezione')
         automation_panel,automation_scroll,automation_wheel=make_panel('Automazioni')
         ttk.Label(automation_panel,text='SCONTORNO AUTOMATICO',font=('Segoe UI',10,'bold')).pack(anchor='w')
@@ -580,7 +892,15 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         ttk.Label(automation_panel,text='Base: 3 Canc iniziali, bordo 0,2 px, 1 Canc finale. Ogni passaggio può essere disattivato. I parametri IA sono condivisi, senza valori nascosti. Ctrl+Z annulla tutta la sequenza. Per confrontare due prove, riparti sempre dalla stessa immagine originale.',wraplength=275).pack(anchor='w',pady=10)
         folder_panel,folder_scroll,folder_wheel=make_panel('Cartella');self.build_folder_panel(folder_panel)
         history_panel,history_scroll,history_wheel=make_panel('Storia','↶')
-        self.build_lasso_presets(selection_panel)
+        self.panel_context_buttons={'Strumento':self.context_options_button,'Storia':self.history_panel_button}
+        self._palette_anchor_job=None
+        for widget in (self.root,self.panel_context_rail,*self.panel_context_buttons.values()):
+            for sequence in ('<Configure>','<Map>'):
+                widget.bind(sequence,self.queue_palette_anchor,add='+')
+        self.root.bind('<FocusIn>',self.queue_palette_anchor,add='+')
+        for name in self.panel_context_buttons:
+            self.panel_tabs[name].bind('<Unmap>',self.queue_palette_anchor,add='+')
+        self.refresh_context_panel_rail()
         self.build_preset_controls(automation_panel)
         self.preset_combo.master.pack_configure(before=automation_panel.winfo_children()[0])
         self.automation_actions.pack_configure(before=self.preset_combo.master)
@@ -599,6 +919,7 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         self.video_list.configure(yscrollcommand=vscroll.set)
         self.video_list.bind('<<ListboxSelect>>',self.select_video_frame)
         self.video_list.bind('<Button-1>',self.video_list_press)
+        self.video_list.bind('<Button-3>',self.video_context_menu)
         self.video_list.bind('<B1-Motion>',self.video_visibility_motion)
         self.video_list.bind('<ButtonRelease-1>',self.visibility_release)
         self.video_list.bind('<Double-Button-1>',lambda e:'break' if e.x<=28 else (self.toggle_video_selected(),'break')[1])
@@ -688,11 +1009,66 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         opacity_scale=tk.Scale(panel,variable=self.layer_opacity,from_=0,to=100,orient='horizontal',command=self.set_layer_opacity,highlightthickness=0)
         opacity_scale.pack(fill='x')
         opacity_scale.bind('<ButtonRelease-1>',lambda e:setattr(self,'opacity_stroke',None))
+        options=ttk.LabelFrame(panel,text='Opzioni livello',padding=5);options.pack(fill='x',pady=4)
+        ttk.Label(options,text='Modalità fusione').pack(anchor='w')
+        self.layer_blend_combo=ttk.Combobox(options,textvariable=self.layer_blend_mode,state='readonly',
+            values=('Normale','Moltiplica','Scolora','Sovrapponi','Scurisci','Schiarisci','Differenza','Aggiungi'))
+        self.layer_blend_combo.pack(fill='x',pady=(0,3));self.layer_blend_combo.bind('<<ComboboxSelected>>',self.apply_layer_options)
+        locks=ttk.Frame(options);locks.pack(fill='x')
+        for label,variable in (('Blocca pixel',self.layer_lock_pixels),
+                               ('Blocca trasparenza',self.layer_lock_alpha),
+                               ('Blocca posizione',self.layer_lock_position),
+                               ('Ritaglia al livello sotto',self.layer_clip_to_below)):
+            ttk.Checkbutton(locks,text=label,variable=variable,command=self.apply_layer_options).pack(anchor='w')
+        groups=ttk.Frame(options);groups.pack(fill='x',pady=(4,0))
+        self.button(groups,'Raggruppa selezionati',self.group_selected_layers).pack(fill='x',pady=1)
+        group_row=ttk.Frame(groups);group_row.pack(fill='x')
+        self.button(group_row,'Separa gruppo',self.ungroup_selected_layers).pack(side='left',fill='x',expand=True,padx=(0,2))
+        self.button(group_row,'Seleziona gruppo',self.select_active_group).pack(side='left',fill='x',expand=True,padx=(2,0))
+        self.button(groups,'Mostra/Nascondi gruppo',self.toggle_active_group_visibility).pack(fill='x',pady=1)
         ttk.Separator(panel).pack(fill='x',pady=8)
         self.tool_option_sections=[]
         def tool_group(title,tools):
             group=ttk.LabelFrame(tool_panel,text=title,padding=8);group.pack(fill='x',pady=5)
             self.tool_option_sections.append((group,tools));return group
+        def feather_fields(parent):
+            for label,var,minimum,step in [('Sfumatura (px)',self.selection_feather,0,.1),
+                                           ('Intensità sfumatura (%)',self.selection_feather_intensity,1,1),
+                                           ('Nettezza bordo (%)',self.selection_feather_sharpness,0,1)]:
+                row=ttk.Frame(parent);row.pack(fill='x',pady=2)
+                ttk.Label(row,text=label).pack(side='left')
+                ttk.Spinbox(row,from_=minimum,to=100,textvariable=var,width=7,increment=step).pack(side='right')
+        panel=tool_group('Laccio poligonale',LASSO_TOOLS)
+        ttk.Label(panel,text='Laccio: Invio/doppio clic chiude. + oppure Alt aggiunge, Ctrl sottrae. Tasto centrale + trascina sposta la vista con ogni strumento.',wraplength=275).pack(anchor='w',pady=3)
+        self.button(panel,'Chiudi laccio',self.close_lasso).pack(fill='x',pady=3)
+        lasso_modes=ttk.LabelFrame(panel,text='Modalità laccio',padding=4);lasso_modes.pack(fill='x',pady=3)
+        ttk.Label(lasso_modes,text='Nessun tasto: nuova selezione verde.\nAlt: aggiungi. Ctrl: sottrai.\nCtrl+Shift: inverti il laccio in corso.',wraplength=275).pack(anchor='w')
+        self.build_lasso_presets(panel)
+        ttk.Checkbutton(panel,text='Antialias laccio · bordo più regolare',variable=self.selection_antialias).pack(anchor='w',pady=3)
+        ttk.Label(panel,text='L’antialias assegna valori parziali ai pixel sul bordo, riducendo l’effetto a scalini. La sfumatura invece ammorbidisce il contorno su una fascia più ampia.',wraplength=275).pack(anchor='w',pady=(0,4))
+        ttk.Checkbutton(panel,text='Applica automaticamente al laccio',variable=self.selection_feather_lasso).pack(anchor='w',pady=3)
+        feather_fields(panel)
+        ttk.Label(panel,text='Alt+clic sulla linea: aggiungi un punto. Alt+trascina: spostalo. Ctrl+clic sul punto: elimina. Shift: calamita; Ctrl+Shift: scambia +/−.',wraplength=275).pack(anchor='w',pady=3)
+        ttk.Checkbutton(panel,text='Con Shift, punti solo sui bordi agganciati (Ctrl+A)',variable=self.lasso_magnet_only_append,command=self.update_lasso_magnet_mode).pack(anchor='w',pady=3)
+        angle_row=ttk.Frame(panel);angle_row.pack(fill='x',pady=3)
+        ttk.Label(angle_row,text='Angoli con Spazio · passo (°)').pack(side='left')
+        ttk.Combobox(angle_row,textvariable=self.lasso_angle_step,values=(15,30,45,60,90),state='readonly',width=5).pack(side='right')
+        ttk.Label(panel,text='Tieni Spazio per linee dritte; l’anteprima mostra il punto prima del clic. Spazio dà priorità all’angolo rispetto alla calamita.',wraplength=275).pack(anchor='w',pady=3)
+        self.lasso_angle_step.trace_add('write',lambda *args:self.draw_lasso_preview())
+        magnet_row=ttk.Frame(panel);magnet_row.pack(fill='x',pady=3)
+        ttk.Label(magnet_row,text='Raggio magnete (px sullo schermo)').pack(side='left')
+        ttk.Spinbox(magnet_row,from_=2,to=40,textvariable=self.lasso_magnet_radius,width=5).pack(side='right')
+        for label,enabled,var,lo,hi,step in [
+            ('Differenza colore (0–255)',self.lasso_magnet_use_color,self.lasso_magnet_color,0,255,1),
+            ('Differenza trasparenza (alpha, %)',self.lasso_magnet_use_opacity,self.lasso_magnet_opacity,0,100,.1)]:
+            magnet_option=ttk.Frame(panel);magnet_option.pack(fill='x',pady=3)
+            ttk.Checkbutton(magnet_option,text=label,variable=enabled,command=self.refresh_lasso_magnet_preview).pack(side='left')
+            threshold=ttk.Spinbox(magnet_option,from_=lo,to=hi,increment=step,textvariable=var,width=6,command=self.refresh_lasso_magnet_preview);threshold.pack(side='right')
+            threshold.bind('<Return>',lambda e:self.refresh_lasso_magnet_preview());threshold.bind('<FocusOut>',lambda e:self.refresh_lasso_magnet_preview())
+        ttk.Label(panel,text='Differenza minima per agganciare: abbassa per bordi deboli, alza per bordi netti. Basta una delle due soglie attive. Bianco/nero: usa Colore; alpha misura la trasparenza reale del livello, non la luminosità né l’anteprima IA.',wraplength=330).pack(anchor='w',pady=4)
+        strength_row=ttk.Frame(panel);strength_row.pack(fill='x',pady=3)
+        ttk.Label(strength_row,text='Intensità laccio (%)').pack(side='left')
+        ttk.Spinbox(strength_row,from_=1,to=100,textvariable=self.lasso_strength,width=7).pack(side='right')
         panel=tool_group('Ritaglia',('Ritaglia',))
         ttk.Checkbutton(panel,text='Magnete sui pixel visibili',variable=self.crop_snap).pack(anchor='w')
         ttk.Label(panel,text='Distanza aggancio (pixel sullo schermo)').pack(anchor='w')
@@ -703,16 +1079,19 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         ttk.Label(panel,text='Trascina per disegnare un riquadro, oppure sposta i bordi. Puoi estenderli oltre l’immagine: le nuove aree saranno trasparenti. Invio applica. Nella sovrapposizione video modifica tutti i frame attivi.',wraplength=275).pack(anchor='w',pady=4)
         panel=tool_group('Selezione per intensità',(COLOR_INTENSITY_TOOL,))
         ttk.Label(panel,text='Clicca un pixel per campionare il colore. Ogni pixel riceve una selezione proporzionale alla quantità di quel colore: il campione è al 100%, le componenti più deboli restano parzialmente selezionate. Ctrl sottrae, Alt o + aggiunge.',wraplength=275).pack(anchor='w')
-        panel=tool_group('Dimensione',('Pennello','Gomma','Timbro clone'))
-        ttk.Label(panel,text='Raggio pennello / gomma (px)').pack(anchor='w')
-        tk.Scale(panel,variable=self.brush,from_=1,to=150,orient='horizontal',highlightthickness=0).pack(fill='x')
         panel=selection_panel
-        ttk.Label(panel,text='Laccio: Invio/doppio clic chiude. + oppure Alt aggiunge, Ctrl sottrae. Tasto centrale + trascina sposta la vista con ogni strumento.',wraplength=245).pack(anchor='w',pady=6)
         ttk.Label(panel,text='Ambito della selezione').pack(anchor='w')
         ttk.Radiobutton(panel,text='1 — condivisa tra i livelli',variable=self.independent_selection,value=False,command=self.switch_selection_mode).pack(anchor='w')
         ttk.Radiobutton(panel,text='∞ — indipendente per livello / frame',variable=self.independent_selection,value=True,command=self.switch_selection_mode).pack(anchor='w')
         ttk.Checkbutton(panel,text='Seleziona livello / frame con clic sulla tela',variable=self.canvas_auto_select).pack(anchor='w',pady=5)
-        panel=tool_group('Riempimento in base al contenuto',('Riempi',))
+        fill_tool_panel=tool_group('Riempi',('Riempi',))
+        basic_fill=ttk.LabelFrame(fill_tool_panel,text='Riempimento colore',padding=5);basic_fill.pack(fill='x',pady=3)
+        self.button(basic_fill,'Riempi la selezione',self.fill_selection).pack(fill='x',pady=2)
+        ttk.Label(basic_fill,text='Usa il colore di primo piano dalla barra Colore. Alt+clic campiona un colore dalla tela.',wraplength=275).pack(anchor='w')
+        from fill_gradient import GradientPanel
+        self.fill_gradient=GradientPanel(basic_fill,self.foreground)
+        self.gradient_drag=None
+        panel=ttk.LabelFrame(fill_tool_panel,text='In base al contenuto',padding=5);panel.pack(fill='x',pady=3)
         ttk.Checkbutton(panel,text='Campiona tutti i livelli visibili',variable=self.content_sample_all).pack(anchor='w',pady=3)
         ttk.Label(panel,text='Usa il composito come sorgente, ma applica il risultato solo al livello attivo.',wraplength=275).pack(anchor='w')
         ttk.Label(panel,text='Area sorgente').pack(anchor='w')
@@ -731,43 +1110,131 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         self.button(panel,'Riempi in base al contenuto della selezione',self.content_fill).pack(fill='x',pady=4)
         ttk.Label(panel,text='Fusione bordo (px)').pack(anchor='w')
         ttk.Spinbox(panel,from_=0,to=20,increment=.5,textvariable=self.content_blend,width=8).pack(anchor='w')
-        panel=tool_group('Bacchetta / Riempi',(*WAND_TOOLS,'Riempi'))
-        ttk.Label(panel,text='Bacchetta / Riempi: tolleranza (0–255)').pack(anchor='w')
+        panel=tool_group('Bacchetta magica',WAND_TOOLS)
+        self.wand_filter_channels={key:tk.BooleanVar(value=key in ('r','g','b')) for key in self.wand_channels}
+        def channel_checks(title,variables):
+            group=ttk.LabelFrame(panel,text=title);group.pack(fill='x',pady=4)
+            buttons=[]
+            for items in ((('r','R'),('g','G'),('b','B')),
+                          (('hue','Tonalità del pixel cliccato'),),
+                          (('gray','Luminosità (scala di grigi)'),),
+                          (('lighter','Solo più chiari'),('darker','Solo più scuri'))):
+                line=ttk.Frame(group);line.pack(fill='x')
+                for key,caption in items:
+                    check=ttk.Checkbutton(line,text=caption,variable=variables[key])
+                    check.pack(side='left',padx=(0,8));buttons.append(check)
+            return buttons
+        ttk.Label(panel,text='Tolleranza colore (0–255)').pack(anchor='w')
         ttk.Spinbox(panel,from_=0,to=255,textvariable=self.wand_tolerance,width=6).pack(anchor='w')
         ttk.Checkbutton(panel,text='Solo aree contigue',variable=self.wand_contiguous).pack(anchor='w')
+        ttk.Checkbutton(panel,text='Opzioni avanzate della bacchetta',variable=self.wand_advanced).pack(anchor='w')
+        wand_panel=panel
+        advanced_box=ttk.Frame(wand_panel)
+        panel=advanced_box
+        channel_checks('Tolleranza · quali pixel includere',self.wand_filter_channels)
+        ttk.Checkbutton(panel,text='Selezione percentuale',variable=self.wand_weighted).pack(anchor='w',pady=(6,0))
+        weighted=ttk.Frame(panel);weighted.pack(fill='x')
+        ttk.Label(weighted,text='Tolleranza graduale (%)').pack(side='left')
+        amount=ttk.Spinbox(weighted,from_=0,to=100,textvariable=self.wand_falloff,width=6)
+        amount.pack(side='left',padx=6)
+        checks=channel_checks('Percentuale · intensità della selezione',self.wand_channels)
+        keep=ttk.Checkbutton(panel,text='Mantieni riferimenti della selezione',variable=self.wand_keep_colors)
+        keep.pack(anchor='w')
+        checks.append(keep)
+        refs=ttk.Frame(panel);refs.pack(fill='x')
+        ttk.Label(refs,text='Riferimenti').pack(side='left')
+        limit=ttk.Combobox(refs,textvariable=self.wand_limit,values=tuple(map(str,range(1,11)))+('Tutti',),width=6,state='readonly')
+        limit.pack(side='left',padx=4)
+        clear_refs=ttk.Button(refs,text='Azzera riferimenti',command=self.clear_wand_colors)
+        clear_refs.pack(side='left')
+        self.wand_swatches=tk.Canvas(panel,height=23,width=200,bg='#272a2e',highlightthickness=0)
+        self.wand_swatches.pack(fill='x',pady=3)
+        ttk.Label(panel,text='Conta la differenza maggiore tra i criteri attivi. Per la sola tonalità, deseleziona R, G e B. Con entrambi i filtri di luminosità attivi sono ammesse entrambe le direzioni.',wraplength=310).pack(anchor='w')
+        def weighted_controls(*args):
+            enabled=self.wand_weighted.get()
+            amount.configure(state='normal' if enabled else 'disabled')
+            for check in checks:check.configure(state='normal' if enabled else 'disabled')
+            active=enabled and self.wand_keep_colors.get()
+            limit.configure(state='readonly' if active else 'disabled')
+            clear_refs.configure(state='normal' if active else 'disabled')
+            self.refresh_wand_colors()
+        self.wand_weighted.trace_add('write',weighted_controls)
+        self.wand_keep_colors.trace_add('write',weighted_controls)
+        self.wand_limit.trace_add('write',weighted_controls)
+        weighted_controls()
+        ttk.Label(panel,text='0% = solo corrispondenze esatte. A 100% ogni 1% di differenza riduce la selezione di un punto. A 50% la riduce di due.',wraplength=310).pack(anchor='w')
+        panel=wand_panel
+        auto_wand=ttk.Checkbutton(panel,text='Sfumatura automatica',variable=self.selection_feather_wand)
+        auto_wand.pack(anchor='w',pady=3)
+        def toggle_advanced(*args):
+            if self.wand_advanced.get():advanced_box.pack(fill='x',before=auto_wand)
+            else:advanced_box.pack_forget()
+        self.wand_advanced.trace_add('write',toggle_advanced)
+        toggle_advanced()
+        feather_fields(panel)
         ttk.Label(panel,text='Modalità bacchetta').pack(anchor='w',pady=(6,0))
         wand_modes=ttk.Combobox(panel,textvariable=self.wand_mode,values=['Nuova selezione','Aggiungi +','Sottrai −'],state='readonly');wand_modes.pack(fill='x',pady=4)
         wand_modes.bind('<<ComboboxSelected>>',lambda e:self.draw_brush_cursor())
         ttk.Label(panel,text='Tieni premuto e trascina per selezionare altre aree. Alt/+ aggiunge, Ctrl sottrae. Un trascinamento si annulla con un solo Ctrl+Z.',wraplength=330).pack(anchor='w',pady=3)
         ttk.Label(panel,text='Alt o +: aggiungi. Ctrl: sottrai. Un clic su Shift scambia + e −.',wraplength=320).pack(anchor='w',pady=4)
         ttk.Separator(panel).pack(fill='x',pady=8)
-        panel=tool_group('Colore e pennello',('Pennello','Gomma','Riempi','Timbro clone','Contagocce'))
-        self.build_brush_preset_controls(panel)
-        self.swatch=tk.Button(panel,text='Colore…',bg='#000000',fg='white',command=self.choose_color);self.swatch.pack(fill='x',pady=4)
-        palette=ttk.Frame(panel);palette.pack(fill='x')
+        panel=tool_group('Pennello e gomma',('Pennello','Gomma','Contagocce'))
+        brush_tabs=ttk.Notebook(panel);brush_tabs.pack(fill='both',expand=True)
+        brush_settings_tab=ttk.Frame(brush_tabs,padding=6);brush_presets_tab=ttk.Frame(brush_tabs,padding=6)
+        brush_tabs.add(brush_settings_tab,text=localization.tr('Impostazioni pennello'))
+        brush_tabs.add(brush_presets_tab,text=localization.tr('Pennelli'))
+        self.brush_options_tabs=brush_tabs
+        self.build_brush_preset_controls(brush_presets_tab)
+        self.build_brush_actions(panel,brush_tabs)
+        self.build_line_options(brush_settings_tab)
+        self.build_color_sets(brush_settings_tab)
+        ttk.LabelFrame(brush_settings_tab,text=localization.tr('Colore'),padding=6).pack(fill='x',pady=3)
+        color_group=brush_settings_tab.winfo_children()[-1]
+        self.swatch=tk.Button(color_group,text='Colore…',bg='#000000',fg='white',command=self.choose_color);self.swatch.pack(fill='x',pady=4)
+        palette=ttk.Frame(color_group);palette.pack(fill='x')
         for index,color in enumerate(PAINT_COLORS):
             chip=make_color_chip(palette,color,self.set_color,size=20,background='#272a2e')
             chip.grid(row=index//8,column=index%8,padx=2,pady=2)
-        ttk.Label(panel,text='Impostazioni del singolo strumento').pack(anchor='w')
-        ttk.Label(panel,text='Forma della punta').pack(anchor='w')
-        ttk.Combobox(panel,textvariable=self.brush_tip,values=['Rotonda','Quadrata','Diamante'],state='readonly').pack(fill='x',pady=(0,4))
-        ttk.Label(panel,text='Opacità (%)').pack(anchor='w')
-        tk.Scale(panel,variable=self.brush_opacity,from_=0,to=100,orient='horizontal',highlightthickness=0).pack(fill='x')
-        ttk.Label(panel,text='Bordo pennello / gomma (Netto ignora la durezza)').pack(anchor='w')
-        ttk.Combobox(panel,textvariable=self.brush_edge,values=['Netto','Graduale'],state='readonly').pack(fill='x')
-        ttk.Label(panel,text='Durezza (0 = sfumato · 100 = netto)').pack(anchor='w')
-        tk.Scale(panel,variable=self.brush_hardness,from_=0,to=100,orient='horizontal',highlightthickness=0).pack(fill='x')
-        ttk.Label(panel,text='Flusso (%)').pack(anchor='w')
-        tk.Scale(panel,variable=self.brush_flow,from_=1,to=100,orient='horizontal',highlightthickness=0).pack(fill='x')
-        ttk.Label(panel,text='Spaziatura (% diametro · 0 = comportamento attuale)').pack(anchor='w')
-        tk.Scale(panel,variable=self.brush_spacing,from_=0,to=200,orient='horizontal',highlightthickness=0).pack(fill='x')
-        self.build_advanced_controls(tool_group('Clone e marionetta',('Timbro clone','Marionetta')))
-        self.properties_common=ttk.LabelFrame(tool_panel,text='Regolazioni ed esportazione',padding=8);self.properties_common.pack(fill='x',pady=5)
+        shape_group=ttk.LabelFrame(brush_settings_tab,text=localization.tr('Forma e dimensione'),padding=6);shape_group.pack(fill='x',pady=3)
+        ttk.Label(shape_group,text=localization.tr('Tipo di pennello')).pack(anchor='w')
+        self.brush_type_choice=ttk.Combobox(shape_group,textvariable=self.brush_type_choice_var,
+            values=list(self.brush_quick_preset_by_label),state='readonly')
+        self.brush_type_choice.pack(fill='x',pady=(0,5))
+        self.brush_type_choice.bind('<<ComboboxSelected>>',self.choose_brush_type_preset)
+        ttk.Label(shape_group,text=localization.tr('Forma della punta')).pack(anchor='w')
+        ttk.Combobox(shape_group,textvariable=self.brush_tip,values=['Rotonda','Quadrata','Diamante','Calligrafica'],state='readonly').pack(fill='x',pady=(0,4))
+        ttk.Label(shape_group,text=localization.tr('Dimensione (px)')).pack(anchor='w')
+        from brush_collections import diameter_control
+        diameter_control(shape_group,self.brush)
+        brush_dynamics.setup(self,brush_settings_tab)
+        dynamics_group=ttk.LabelFrame(brush_settings_tab,text=localization.tr('Tratto'),padding=6);dynamics_group.pack(fill='x',pady=3)
+        ttk.Label(dynamics_group,text=localization.tr('Opacità (%)')).pack(anchor='w')
+        tk.Scale(dynamics_group,variable=self.brush_opacity,from_=0,to=100,orient='horizontal',highlightthickness=0).pack(fill='x')
+        ttk.Label(dynamics_group,text=localization.tr('Bordo pennello / gomma (Netto ignora la durezza)')).pack(anchor='w')
+        ttk.Combobox(dynamics_group,textvariable=self.brush_edge,values=['Netto','Graduale'],state='readonly').pack(fill='x')
+        ttk.Label(dynamics_group,text=localization.tr('Durezza (0 = sfumato · 100 = netto)')).pack(anchor='w')
+        tk.Scale(dynamics_group,variable=self.brush_hardness,from_=0,to=100,orient='horizontal',highlightthickness=0).pack(fill='x')
+        ttk.Label(dynamics_group,text=localization.tr('Flusso (%)')).pack(anchor='w')
+        tk.Scale(dynamics_group,variable=self.brush_flow,from_=1,to=100,orient='horizontal',highlightthickness=0).pack(fill='x')
+        ttk.Label(dynamics_group,text=localization.tr('Spaziatura (% diametro · 0 = continua; flusso basso: 12% automatico)')).pack(anchor='w')
+        tk.Scale(dynamics_group,variable=self.brush_spacing,from_=0,to=200,orient='horizontal',highlightthickness=0).pack(fill='x')
+        ttk.Label(dynamics_group,text=localization.tr('Stabilizzazione tratto (%)')).pack(anchor='w')
+        tk.Scale(dynamics_group,variable=self.brush_stabilization,from_=0,to=500,orient='horizontal',highlightthickness=0).pack(fill='x')
+        ttk.Label(dynamics_group,text='101–500% · Raddrizza al rilascio. A 500% il tratto è quasi rettilineo.',wraplength=260).pack(anchor='w')
+        preview_group=ttk.LabelFrame(brush_settings_tab,text=localization.tr('Anteprima pennello'),padding=5)
+        preview_group.pack(fill='x',pady=3)
+        self.brush_settings_preview=tk.Canvas(preview_group,height=58,bg='#252a30',highlightthickness=1,
+                                              highlightbackground='#52616d')
+        self.brush_settings_preview.pack(fill='x')
+        self.register_brush_preview_canvas(self.brush_settings_preview)
+        self.build_advanced_controls(tool_group('Timbro clone / Marionetta / Liquify',('Timbro clone','Marionetta','Liquify')))
+        self.properties_common=ttk.LabelFrame(property_panel,text='Regolazioni ed esportazione',padding=8);self.properties_common.pack(fill='x',pady=5)
         panel=self.properties_common
         self.button(panel,'Luminosità / contrasto / colore…',self.adjustments_dialog).pack(fill='x',pady=8)
         self.button(panel,'Bilanciamento colore…',self.color_balance_dialog).pack(fill='x',pady=5)
         ttk.Label(panel,text='Formato di esportazione').pack(anchor='w',pady=(6,0))
-        ttk.Combobox(panel,textvariable=self.export_format,values=['PNG trasparente','PNG su bianco','JPEG su bianco'],state='readonly').pack(fill='x',pady=5)
+        ttk.Combobox(panel,textvariable=self.export_format,values=['PNG trasparente','PNG su bianco','JPEG su bianco','TIFF','WebP','GIF','BMP','PDF'],state='readonly').pack(fill='x',pady=5)
+        ttk.Label(panel,text=localization.tr('PNG, TIFF e WebP mantengono l’alpha; JPEG, BMP e PDF usano lo sfondo bianco; GIF riduce la trasparenza a 1 bit. Tutti i formati esportati appiattiscono i livelli.')).pack(anchor='w',pady=3)
         # Selection controls live in the dock, leaving the canvas unobstructed.
         panel=selection_panel
         def section(title):
@@ -778,7 +1245,7 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
                 self.button(row,text,cmd).grid(row=i//2,column=i%2,sticky='ew',padx=2,pady=2)
             row.columnconfigure(0,weight=1);row.columnconfigure(1,weight=1)
         section('SELEZIONE')
-        commands([('Selezione IA',self.select_ai),('Pixel del livello',self.select_visible),('Inverti',self.invert_selection),('Deseleziona',self.deselect),('Chiudi laccio',self.close_lasso),('Cancella pixel',self.delete_selected)])
+        commands([('Selezione IA',self.select_ai),('Pixel del livello',self.select_visible),('Inverti',self.invert_selection),('Deseleziona',self.deselect),('Cancella pixel',self.delete_selected)])
         commands([('Copia · Ctrl+C',self.copy),('Incolla · Ctrl+V',self.paste_new)])
         ttk.Checkbutton(panel,text='Anteprima ritaglio selezione',variable=self.preview_selection,command=self.render).pack(anchor='w',pady=4)
         commands([('Intervallo colori…',self.color_range_dialog),('Prendi colori da livello…',self.colors_dialog)])
@@ -788,38 +1255,8 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         ttk.Spinbox(row,from_=0,to=200,increment=.1,textvariable=self.selection_margin,width=7).pack(side='right')
         ttk.Checkbutton(panel,text='Appiattisci percentuali quando espandi/riduci',variable=self.selection_flatten).pack(anchor='w',pady=3)
         commands([('Espandi',lambda:self.resize_selection(True)),('Riduci',lambda:self.resize_selection(False))])
-        ttk.Checkbutton(panel,text='Antialias laccio · bordo più regolare',variable=self.selection_antialias).pack(anchor='w',pady=4)
-        ttk.Label(panel,text='L’antialias assegna valori parziali ai pixel sul bordo, riducendo l’effetto a scalini. La sfumatura invece ammorbidisce il contorno su una fascia più ampia.',wraplength=330).pack(anchor='w',pady=(0,4))
-        row=ttk.Frame(panel);row.pack(fill='x',pady=3)
-        ttk.Label(row,text='Sfumatura (px)').pack(side='left')
-        ttk.Spinbox(row,from_=0,to=100,textvariable=self.selection_feather,width=7,increment=.1).pack(side='right')
-        ttk.Checkbutton(panel,text='Applica automaticamente al laccio',variable=self.selection_feather_lasso).pack(anchor='w',pady=2)
-        ttk.Checkbutton(panel,text='Applica automaticamente alla bacchetta magica',variable=self.selection_feather_wand).pack(anchor='w',pady=2)
+        feather_fields(panel)
         self.button(panel,'Applica sfumatura',self.feather_selected).pack(fill='x',pady=3)
-        row=ttk.Frame(panel);row.pack(fill='x',pady=3)
-        lasso_modes=ttk.LabelFrame(panel,text='Modalità laccio',padding=4);lasso_modes.pack(fill='x',pady=3)
-        ttk.Label(lasso_modes,text='Nessun tasto: nuova selezione verde.\nAlt: aggiungi. Ctrl: sottrai.\nCtrl+Shift: inverti il laccio in corso.',wraplength=300).pack(anchor='w')
-        ttk.Label(panel,text='Alt+clic sulla linea: aggiungi un punto. Alt+trascina: spostalo. Ctrl+clic sul punto: elimina. Shift: calamita; Ctrl+Shift: scambia +/−.',wraplength=330).pack(anchor='w',pady=5)
-        ttk.Checkbutton(panel,text='Con Shift, punti solo sui bordi agganciati (Ctrl+A)',variable=self.lasso_magnet_only_append,command=self.update_lasso_magnet_mode).pack(anchor='w',pady=3)
-        angle_row=ttk.Frame(panel);angle_row.pack(fill='x',pady=3)
-        ttk.Label(angle_row,text='Angoli con Spazio · passo (°)').pack(side='left')
-        ttk.Combobox(angle_row,textvariable=self.lasso_angle_step,values=(15,30,45,60,90),state='readonly',width=5).pack(side='right')
-        ttk.Label(panel,text='Tieni Spazio per linee dritte; l’anteprima mostra il punto prima del clic. Spazio dà priorità all’angolo rispetto alla calamita.',wraplength=330).pack(anchor='w',pady=3)
-        self.lasso_angle_step.trace_add('write',lambda *args:self.draw_lasso_preview())
-        magnet_row=ttk.Frame(panel);magnet_row.pack(fill='x',pady=3)
-        ttk.Label(magnet_row,text='Raggio magnete (px sullo schermo)').pack(side='left')
-        ttk.Spinbox(magnet_row,from_=2,to=40,textvariable=self.lasso_magnet_radius,width=5).pack(side='right')
-        for label,enabled,var,lo,hi,step in [
-            ('Differenza colore (0–255)',self.lasso_magnet_use_color,self.lasso_magnet_color,0,255,1),
-            ('Differenza trasparenza (alpha, %)',self.lasso_magnet_use_opacity,self.lasso_magnet_opacity,0,100,.1)]:
-            magnet_option=ttk.Frame(panel);magnet_option.pack(fill='x',pady=3)
-            ttk.Checkbutton(magnet_option,text=label,variable=enabled,command=self.refresh_lasso_magnet_preview).pack(side='left')
-            threshold=ttk.Spinbox(magnet_option,from_=lo,to=hi,increment=step,textvariable=var,width=6,command=self.refresh_lasso_magnet_preview);threshold.pack(side='right')
-            threshold.bind('<Return>',lambda e:self.refresh_lasso_magnet_preview());threshold.bind('<FocusOut>',lambda e:self.refresh_lasso_magnet_preview())
-        ttk.Label(panel,text='Differenza minima per agganciare: abbassa per bordi deboli, alza per bordi netti. Basta una delle due soglie attive. Bianco/nero: usa Colore; alpha misura la trasparenza reale del livello, non la luminosità né l’anteprima IA.',wraplength=330).pack(anchor='w',pady=4)
-
-        ttk.Label(row,text='Intensità laccio (%)').pack(side='left')
-        ttk.Spinbox(row,from_=1,to=100,textvariable=self.lasso_strength,width=7).pack(side='right')
         section('PESO DELLA SELEZIONE')
         ttk.Checkbutton(panel,text='Anima contorno selezione',variable=self.selection_animation,command=self.change_selection_animation).pack(anchor='w',pady=3)
         ttk.Checkbutton(panel,text='Mostra peso della selezione a colori',variable=self.show_delete_area,command=self.toggle_delete_color_view).pack(anchor='w',pady=3)
@@ -843,6 +1280,7 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
                 widget.bind('<MouseWheel>',wheel)
                 for child in widget.winfo_children(): bind_scroll(child)
             bind_scroll(target)
+        # Document tabs stay in the canvas pane and are never part of the panel notebooks.
         self.document_tabs_host=ttk.Frame(main,padding=(4,2));self.document_tabs_host.pack(fill='x')
         row=ttk.Frame(main,padding=(8,6));row.pack(fill='x')
         ttk.Label(row,text='Sfondo').pack(side='left',padx=(0,6))
@@ -900,15 +1338,9 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         self.brush_hardness.trace_add('write',lambda *args:self.draw_brush_cursor())
         self.brush_tip.trace_add('write',lambda *args:(self.draw_brush_cursor(),self.remember_brush_tip()))
         self.canvas.bind('<MouseWheel>',self.wheel);self.canvas.bind('<Configure>',lambda e:(self.schedule(),self.schedule_ruler_redraw()))
-        for sequence,cmd in [('<Delete>',self.delete_key),('<Control-c>',self.copy),('<Control-x>',self.cut),
-                             ('<Control-v>',self.paste_new),('<Control-Shift-V>',self.paste_here),('<Control-z>',self.undo),('<Control-y>',self.redo),
-                             ('<Control-i>',self.invert_selection),('<Control-d>',self.deselect),('<Control-a>',self.lasso_magnet_toggle_shortcut),
-                             ('<Control-t>',self.begin_free_transform),('<Return>',self.confirm_tool),('<Escape>',self.cancel_tool)]:
+        root.bind_all('<KP_Enter>',lambda e:self.route_puppet_hotkey(e),add='+')
+        for sequence,cmd in [('<Return>',self.confirm_tool),('<Escape>',self.cancel_tool)]:
             root.bind_all(sequence,lambda e,command=cmd:self.route_puppet_hotkey(e,command))
-        root.bind_all('<KeyPress-x>',self.swap_color_shortcut)
-        root.bind_all('<KeyPress-X>',self.swap_color_shortcut)
-        root.bind_all('<KeyPress-h>',lambda e:self.route_puppet_hotkey(e))
-        root.bind_all('<KeyPress-H>',lambda e:self.route_puppet_hotkey(e))
         footer=ttk.Frame(root,padding=(10,3));footer.pack(fill='x');self.footer_frame=footer
         ttk.Label(footer,textvariable=self.status,wraplength=1100).pack(side='left',fill='x',expand=True)
         for key,dx,dy in [('Left',-1,0),('Right',1,0),('Up',0,-1),('Down',0,1)]:
@@ -918,6 +1350,18 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         self.chrome_docks={'Barra comandi':'alto','Strumenti':'sinistra'}
         self.chrome_tab_wrappers={name:tk.Frame(host,bg='#333333') for name in self.chrome_frames}
         self.chrome_tab_owners={name:None for name in self.chrome_frames}
+        self.chrome_resize_state=None;self.chrome_resize_sizes={};self.chrome_resize_grips={}
+        for name,frame in self.chrome_frames.items():
+            grips={}
+            for edge,cursor in (('n','sb_v_double_arrow'),('s','sb_v_double_arrow'),
+                                ('e','sb_h_double_arrow'),('w','sb_h_double_arrow')):
+                grip=tk.Frame(frame,bg='#333333',bd=0,highlightthickness=0,cursor=cursor)
+                self.add_resize_grip_indicator(grip,edge)
+                grip.bind('<ButtonPress-1>',
+                    lambda event,item=name,side=edge:self.chrome_resize_start(event,item,side))
+                grips[edge]=grip
+            self.chrome_resize_grips[name]=grips
+            frame.bind('<Configure>',lambda _event,item=name:self.position_chrome_resize_grips(item),add='+')
         for owner in (self.item_panels,self.panels):
             owner.bind('<<NotebookTabChanged>>',lambda event:self.sync_chrome_tab_frames(event.widget),add='+')
         self.chrome_floating={};self.chrome_window_geometry={};self.chrome_drag_state=None;self.chrome_drag_preview=None;self.chrome_close_callbacks={}
@@ -929,8 +1373,12 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
             self.chrome_frames[name].bind('<Configure>',lambda event,item=name:self.schedule_chrome_layout_save(item),add='+')
         root.bind_all('<B1-Motion>',self.chrome_drag_motion,add='+')
         root.bind_all('<ButtonRelease-1>',self.chrome_drag_release,add='+')
-        root.bind_all('<Motion>',self.panel_group_drag_motion,add='+')
+        root.bind_all('<B1-Motion>',self.chrome_resize_motion,add='+')
+        root.bind_all('<ButtonRelease-1>',self.chrome_resize_release,add='+')
+        root.bind_all('<B1-Motion>',self.panel_group_drag_motion,add='+')
         root.bind_all('<ButtonRelease-1>',self.panel_group_drag_release,add='+')
+        root.bind_all('<B1-Motion>',self.panel_group_resize_motion,add='+')
+        root.bind_all('<ButtonRelease-1>',self.panel_group_resize_release,add='+')
         root.bind_all('<ButtonPress-1>',self.panel_group_drag_start_if_handle,add='+')
         root.bind_all('<B1-Motion>',self.panel_drag_motion,add='+')
         root.bind_all('<ButtonRelease-1>',self.panel_drag_release,add='+')
@@ -939,14 +1387,6 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         menu=tk.Menu(root,bg='#333333',fg='#eeeeee',activebackground='#555555',activeforeground='white')
         root.configure(menu=menu)
         self.command_entries=[]
-        command_shortcuts={
-            'Seleziona tutto':'Ctrl+A','Annulla':'Ctrl+Z','Ripristina':'Ctrl+Y',
-            'Copia':'Ctrl+C','Taglia':'Ctrl+X','Incolla nuovo livello':'Ctrl+V',
-            'Incolla qui':'Ctrl+Maiusc+V','Duplica livello':'Ctrl+J',
-            'Trasformazione libera':'Ctrl+T','Rinomina…':'F2',
-            'Unisci sotto':'Ctrl+E','Unisci visibili':'Ctrl+Maiusc+E',
-            'Inverti':'Ctrl+I','Deseleziona':'Ctrl+D',
-        }
         for title,commands in [
             ('File',[('Nuovo progetto…',self.new_project),('Apri file… · Ctrl+O',self.open),('Apri video…',self.open_video),('Chiudi scheda · Ctrl+W',self.close_document),('Salva progetto…',self.save_project),('Esporta…',self.export)]),
             ('Modifica',[('Annulla',self.undo),('Ripristina',self.redo),('Storia modifiche…',self.open_edit_history),('Copia',self.copy),('Taglia',self.cut),('Incolla nuovo livello',self.paste_new),('Incolla qui',self.paste_here),('Riempi selezione',self.fill_selection),('Riempi in base al contenuto…',self.content_fill)]),
@@ -957,10 +1397,12 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
             ('Visualizza',[('Adatta',self.fit),('100% / pixel reali',self.actual_pixels)])]:
             submenu=tk.Menu(menu,tearoff=False,bg='#333333',fg='#eeeeee',activebackground='#555555')
             for text,command in commands:
-                submenu.add_command(label=text,command=command)
                 label=text.split(' · ',1)[0]
-                shortcut=(text.split(' · ',1)[1] if ' · ' in text
-                           else command_shortcuts.get(label,''))
+                submenu.add_command(label=label,command=command)
+                menu_index=submenu.index('end')
+                shortcut_action=MENU_SHORTCUT_ACTIONS.get(label)
+                if shortcut_action:self.menu_shortcut_items.append((submenu,menu_index,label,shortcut_action))
+                shortcut=self.shortcut_bindings.get(shortcut_action,'') if shortcut_action else ''
                 self.command_entries.append({'category':title,'label':label,
                     'shortcut':shortcut,'menu_path':f'{title} → {label}',
                     'keywords':'modelli installa disinstalla dipendenze scontorno onnx ffmpeg video' if label=='Gestisci componenti esterni…' else '',
@@ -993,14 +1435,16 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
                     variable=self.ruler_snap,command=self.toggle_ruler_snap)
                 submenu.add_command(label='Ripristina tutto predefinito',command=self.reset_workspace_layout)
                 submenu.add_separator()
-                submenu.add_command(label='Cerca comandi…  Ctrl+Maiusc+P',command=self.open_command_palette)
+                submenu.add_command(label='Cerca comandi…',command=self.open_command_palette)
+                self.menu_shortcut_items.append((submenu,submenu.index('end'),'Cerca comandi…','command_palette'))
             menu.add_cascade(label=title,menu=submenu)
         help_menu=tk.Menu(menu,tearoff=False,bg='#333333',fg='#eeeeee',activebackground='#555555')
         help_menu.add_command(label='Istruzioni strumenti…',command=self.open_tool_instructions)
         help_menu.add_command(label='Comandi rapidi…',command=self.open_shortcut_reference)
         help_menu.add_separator()
         help_menu.add_command(label='Informazioni su AutomAzioneHC…',command=self.open_about)
-        help_menu.add_command(label='Cerca comandi…  Ctrl+Maiusc+P',command=self.open_command_palette)
+        help_menu.add_command(label='Cerca comandi…',command=self.open_command_palette)
+        self.menu_shortcut_items.append((help_menu,help_menu.index('end'),'Cerca comandi…','command_palette'))
         menu.add_cascade(label='Guida',menu=help_menu)
         self.language_var=tk.StringVar(root,value=localization.current_language())
         language_menu=tk.Menu(menu,tearoff=False,bg='#333333',fg='#eeeeee',activebackground='#555555')
@@ -1010,7 +1454,8 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         menu.add_cascade(label='Lingua',menu=language_menu)
         self.language_menu=language_menu
         self.command_palette=CommandPalette(root,lambda:self.command_entries)
-        self.help_center=HelpCenter(root,self.open_command_palette)
+        self.help_center=HelpCenter(root,self.open_command_palette,self.open_shortcut_settings,
+                                    lambda:self.shortcut_bindings)
         # Keep help actions available in the existing searchable command palette.
         self.command_entries.extend([
             {'category':'Guida','label':'Istruzioni strumenti…','menu_path':'Guida → Istruzioni strumenti…',
@@ -1020,12 +1465,9 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
             {'category':'Guida','label':'Informazioni su AutomAzioneHC…','menu_path':'Guida → Informazioni su AutomAzioneHC…',
              'keywords':'versione versione corrente informazioni about','action':self.open_about},
             {'category':'Guida','label':'Cerca comandi…','menu_path':'Guida → Cerca comandi…',
-             'shortcut':'Ctrl+Maiusc+P','keywords':'palette ricerca azioni','action':self.open_command_palette},
+             'shortcut':self.shortcut_bindings.get('command_palette',''),'keywords':'palette ricerca azioni','action':self.open_command_palette},
         ])
-        root.bind_all('<Control-Shift-P>',lambda e:(self.open_command_palette(),'break')[1])
-        root.bind_all('<Control-e>',lambda e:self.shortcut(self.merge_down))
-        root.bind_all('<Control-Shift-E>',lambda e:self.shortcut(self.merge_visible))
-        root.bind_all('<F2>',lambda e:self.shortcut(self.rename_layer))
+        self.refresh_menu_shortcut_labels()
         self.select_tool()
         self.root.after_idle(self.restore_layout_preferences)
         from edit_history import EditHistory
@@ -1033,8 +1475,7 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         self.edit_history.build_panel(history_panel)
         from document_tabs import DocumentTabs
         self.document_tabs=DocumentTabs(self,self.document_tabs_host)
-        from shortcuts import install
-        install(self)
+        install_shortcuts(self)
         self.poll_id=root.after(100,self.poll)
 
     def open_edit_history(self):
@@ -1048,6 +1489,19 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
 
     def open_shortcut_reference(self):
         self.help_center.show('shortcuts')
+
+    def open_shortcut_settings(self):
+        show_shortcut_settings(self)
+
+    def refresh_menu_shortcut_labels(self):
+        for menu,index,label,action in getattr(self,'menu_shortcut_items',()):
+            key=self.shortcut_bindings.get(action,'')
+            display=localization.tr(label)+(('    '+key) if key else '')
+            try:menu.entryconfigure(index,label=display)
+            except tk.TclError:continue
+        for entry in getattr(self,'command_entries',()):
+            action=MENU_SHORTCUT_ACTIONS.get(entry.get('label'))
+            if action:entry['shortcut']=self.shortcut_bindings.get(action,'')
 
     def open_about(self):
         messagebox.showinfo(
@@ -1133,6 +1587,10 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
 
     def handle_canvas_drop(self,paths):
         if self.busy or self.puppet_apply_guard('importare immagini come livelli'):return False
+        video_suffixes={'.mp4','.mov','.mkv','.avi','.webm','.m4v','.gif','.mpg','.mpeg',
+                        '.wmv','.mts','.m2ts','.ts','.ogv','.3gp','.asf','.flv'}
+        if any(is_project_file(path) or Path(path).suffix.lower() in video_suffixes for path in paths):
+            return self.open(paths)
         image_suffixes={'.png','.jpg','.jpeg','.webp','.bmp','.tif','.tiff','.gif'}
         image_paths=[str(path) for path in paths if Path(path).suffix.lower() in image_suffixes]
         if not image_paths:return False
@@ -1212,6 +1670,49 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         self.tool.set(name)
         self.select_tool()
 
+    def context_options_icon_press(self,event):
+        name=self.context_options_panel_name()
+        if name in CONTEXT_PANEL_NAMES and self.panel_groups.get(name)=='context':
+            self.panel_drag_start(event,name=name,from_icon=True)
+
+    def context_options_icon_click(self):
+        name=self.context_options_panel_name()
+        if self.panel_icon_dragging(name):return
+        self.toggle_context_options()
+
+    def context_icon_release(self,event,name=None):
+        """Finish an icon drag before Tk can also invoke its click command."""
+        state=self.panel_drag_state
+        if state is None or not state.get('from_icon'):return
+        if name is not None and state.get('name')!=name:return
+        if state.get('dragging') or drag_threshold_reached(
+                state.get('start',(event.x_root,event.y_root)),
+                (event.x_root,event.y_root),threshold=12):
+            self.panel_drag_release(event)
+            return 'break'
+
+    def context_panel_icon_press(self,event,name):
+        if self.panel_groups.get(name)=='context' and name not in self.panel_floating:
+            self.panel_drag_start(event,name=name,from_icon=True)
+
+    def context_panel_icon_click(self,name):
+        if self.panel_icon_dragging(name):return
+        self.toggle_context_palette(name)
+
+    def panel_icon_dragging(self,name):
+        state=self.panel_drag_state
+        return bool(state and state.get('name')==name and state.get('dragging'))
+
+    def panel_header_icon_click(self,name):
+        if self.panel_icon_dragging(name):return
+        if name in CONTEXT_PANEL_NAMES:
+            if name in self.panel_floating:self.toggle_context_floating_panel(name)
+            else:self.toggle_context_palette(name)
+            return
+        visibility=self.panel_visibility.get(name)
+        if visibility is not None and visibility.get():self.hide_panel(name)
+        else:self.show_panel(name)
+
     def preview_ai_changed(self):
         if self.ai_preview_is_active() and not self.preview_ai.get():
             self.keep_ai_selection()
@@ -1225,6 +1726,376 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
             button.configure(bg='#435665' if active else '#3b4852' if drop else '#292d32',
                              highlightbackground='#82b7e8' if active else '#7699b8' if drop else '#292d32',
                              highlightthickness=2 if active or drop else 1)
+
+    def refresh_context_options_button(self):
+        button=getattr(self,'context_options_button',None)
+        if button is not None:
+            name=self.tool.get();image=self.tool_icons.get(name,self.tool_icons.get('Naviga'))
+            if image is not None:
+                button.configure(image=image);button.image=image
+            self.context_options_tooltip.text=(localization.tr('Opzioni dello strumento attivo')+
+                                               ': '+localization.tr(name))
+        self.refresh_context_panel_icons()
+
+    def refresh_context_panel_icons(self):
+        for name,button in getattr(self,'panel_header_icons',{}).items():
+            try:
+                # The square travels with a detached contextual panel. When
+                # the panel is a tab, its icon belongs to the separate rail.
+                is_floating=name in self.panel_floating
+                is_popover=name in self.panel_popovers and not is_floating
+                if name in self.panel_collapsed:
+                    image=(self.tool_icons.get(self.tool.get(),self.tool_icons.get('Naviga'))
+                           if name=='Strumento' else self.history_panel_icon)
+                    button.configure(image=image,text='');button.image=image
+                    for widget in (self.panel_drag_handles.get(name),
+                                   self.panel_header_titles.get(name),
+                                   self.panel_close_buttons.get(name),
+                                   self.panel_dock_buttons.get(name)):
+                        if widget is not None:widget.pack_forget()
+                    header=self.panel_headers.get(name)
+                    if header is not None:header.pack_configure(fill='both',expand=True,padx=0,pady=0)
+                    button.pack_forget();button.pack(fill='both',expand=True,padx=0,pady=0)
+                    continue
+                if is_floating:
+                    image=(self.tool_icons.get(self.tool.get(),self.tool_icons.get('Naviga'))
+                           if name=='Strumento' else self.history_panel_icon)
+                    button.configure(image=image,text='')
+                    button.image=image
+                    title=self.panel_header_titles.get(name)
+                    if title is not None:
+                        if not title.winfo_manager():title.pack(side='left',fill='x',expand=True)
+                        button.pack_forget()
+                        button.pack(side='left',before=title,padx=(2,5))
+                else:
+                    button.pack_forget()
+                drag_handle=self.panel_drag_handles.get(name)
+                title=self.panel_header_titles.get(name)
+                close_button=self.panel_close_buttons.get(name)
+                dock_button=self.panel_dock_buttons.get(name)
+                if is_popover:
+                    # The anchored popover looks and behaves like a panel
+                    # attached to its rail icon; only dragging its title
+                    # turns it into a free-floating panel.
+                    if drag_handle is not None:drag_handle.pack_forget()
+                    if close_button is not None:close_button.pack_forget()
+                    if title is not None:title.configure(cursor='fleur')
+                else:
+                    if drag_handle is not None and not drag_handle.winfo_manager():
+                        drag_handle.pack(side='left',padx=(2,4))
+                    if close_button is not None and not close_button.winfo_manager():
+                        close_button.pack(side='right')
+                    if title is not None:title.configure(cursor='fleur' if is_floating else '')
+                if dock_button is not None:
+                    if is_popover:
+                        dock_button.pack_forget()
+                    elif is_floating and not dock_button.winfo_manager():
+                        dock_button.pack(side='right')
+            except (AttributeError,tk.TclError):pass
+
+    def refresh_context_panel_rail(self,force_show=None):
+        buttons=getattr(self,'panel_context_buttons',{})
+        if not buttons:
+            self.refresh_context_panel_icons()
+            return
+        for button in buttons.values():
+            try:button.pack_forget()
+            except tk.TclError:pass
+        for name in CONTEXT_PANEL_NAMES:
+            button=buttons.get(name)
+            if button is None:continue
+            visibility=self.panel_visibility.get(name)
+            is_visible=visibility.get() if visibility is not None else True
+            should_show=(self.panel_groups.get(name)=='context' and
+                         (name not in self.panel_floating or not is_visible))
+            if should_show or name==force_show:
+                try:button.pack(padx=1,pady=(0,5 if name=='Strumento' else 2))
+                except tk.TclError:pass
+        visible=any(button.winfo_manager() for button in buttons.values())
+        self.reposition_context_rail(visible)
+        self.refresh_context_panel_icons()
+
+    def reposition_context_rail(self,visible=None):
+        """Place the icon strip as its own workspace pane beside Video/Layers."""
+        workspace=getattr(self,'workspace',None);rail=getattr(self,'panel_context_rail',None)
+        if workspace is None or rail is None:return
+        if visible is None:
+            visible=any(button.winfo_manager() for button in
+                        getattr(self,'panel_context_buttons',{}).values())
+        rail_path=str(rail)
+        panes=list(workspace.panes())
+        if not visible:
+            if rail_path in panes:workspace.forget(rail)
+            return
+        base_panes=[path for path in panes if path!=rail_path]
+        host_path=str(self.panel_dock_frame)
+        if host_path in base_panes and not self.panel_group_floating:
+            index=base_panes.index(host_path)+(0 if self.panel_group_side=='right' else 1)
+        else:
+            index=0 if self.panel_group_side=='left' else len(base_panes)
+        if rail_path in panes and panes.index(rail_path)==index:
+            try:workspace.pane(rail,weight=0,minsize=44)
+            except tk.TclError:pass
+            return
+        if rail_path in panes:workspace.forget(rail)
+        if index>=len(panes):workspace.add(rail,weight=0)
+        else:workspace.insert(index,rail,weight=0)
+        try:workspace.pane(rail,weight=0,minsize=44)
+        except tk.TclError:pass
+
+    def context_options_panel_name(self):
+        name=self.tool.get()
+        if any(name in tools for _,tools in getattr(self,'tool_option_sections',())):
+            return 'Strumento'
+        selection_tools=(is_lasso_tool(name) or is_wand_tool(name) or name in
+            ('Seleziona livelli con riquadro','Sposta selezione','Sposta pixel selezionati',COLOR_INTENSITY_TOOL))
+        return 'Selezione' if selection_tools else 'Strumento'
+
+    def queue_palette_anchor(self,event):
+        if event.widget not in (self.root,self.panel_context_rail,*self.panel_context_buttons.values(),
+                                *(self.panel_tabs[n] for n in self.panel_context_buttons)):return
+        if self.panel_popovers and self._palette_anchor_job is None:
+            self._palette_anchor_job=self.root.after_idle(self.sync_palette_anchors)
+
+    def sync_palette_anchors(self):
+        self._palette_anchor_job=None
+        if not self.root.winfo_viewable() or self.panel_resize_state or self.panel_drag_state:return
+        for name in self.panel_context_buttons:
+            if (name not in self.panel_popovers or name in self.panel_floating or
+                    self.panel_groups.get(name)!='context' or not self.panel_visibility[name].get()
+                    or not self.panel_context_buttons[name].winfo_viewable()):continue
+            tab=self.panel_tabs[name]
+            geometry=self.context_palette_default_geometry(name,settled=True)
+            if self.root.tk.call('wm','geometry',tab._w)!=geometry:
+                self.root.tk.call('wm','geometry',tab._w,geometry)
+                self.panel_geometry[name]=geometry
+            if not tab.winfo_ismapped():
+                self.root.tk.call('wm','deiconify',tab._w)
+            if not self.root.grab_current():
+                self.root.tk.call('raise',tab._w)
+
+    def context_palette_default_geometry(self,name='Strumento',settled=False):
+        """Place a contextual panel beside its own icon rail."""
+        button=getattr(self,'panel_context_buttons',{}).get(name)
+        if button is None:button=self.context_options_button
+        if not settled:button.update_idletasks()
+        width,height=(360,460) if name=='Strumento' else (330,420)
+        saved=self.panel_geometry.get(name)
+        if saved:
+            try:
+                import re
+                match=re.match(r'(\d+)x(\d+)',str(saved))
+                if match:width,height=map(int,match.groups())
+            except (TypeError,ValueError):pass
+        screen_width=self.root.winfo_screenwidth();screen_height=self.root.winfo_screenheight()
+        x=button.winfo_rootx()-width-8
+        if x<0:x=button.winfo_rootx()+button.winfo_width()+8
+        y=button.winfo_rooty()
+        x=max(0,min(screen_width-width,x));y=max(0,min(screen_height-height,y))
+        return normalize_window_geometry(f'{width}x{height}+{x}+{y}',screen_width,screen_height)
+
+    def open_context_options(self):
+        name=self.tool.get();panel_name=self.context_options_panel_name()
+        if panel_name in CONTEXT_PANEL_NAMES and self.panel_groups.get(panel_name)=='context':
+            self.set_context_palette_visible(panel_name,True)
+        else:self.select_panel(panel_name)
+        group=next((group for group,tools in self.tool_option_sections if name in tools),None)
+        if group is None:return
+        canvas=self.panel_scroll_canvases.get(panel_name)
+        if canvas is None:return
+        def reveal():
+            try:
+                canvas.update_idletasks();group.update_idletasks()
+                region=canvas.cget('scrollregion').split()
+                total=float(region[3]) if len(region)==4 else float(canvas.bbox('all')[3])
+                document_y=group.winfo_rooty()-canvas.winfo_rooty()+canvas.canvasy(0)
+                if total>0:canvas.yview_moveto(max(0.0,min(1.0,document_y/total)))
+            except (tk.TclError,TypeError,ValueError,IndexError):pass
+        self.root.after_idle(reveal)
+
+    def toggle_context_options(self):
+        """Toggle the floating tool palette or the separate selection settings tab."""
+        panel_name=self.context_options_panel_name()
+        if panel_name in CONTEXT_PANEL_NAMES and self.panel_groups.get(panel_name)=='context':
+            if panel_name in self.panel_floating:
+                self.toggle_context_floating_panel(panel_name)
+            else:self.set_context_palette_visible(panel_name,not self.panel_visibility[panel_name].get())
+            return
+        if self.panel_groups.get(panel_name)=='context':
+            if panel_name in self.panel_floating:
+                if self.panel_visibility[panel_name].get():self.hide_panel(panel_name)
+                else:self.open_context_options()
+                return
+            tab=self.panel_tabs[panel_name];owner=self.panel_context_notebook
+            try:selected=str(owner.select())==str(tab) and str(tab) in owner.tabs()
+            except tk.TclError:selected=False
+            if self.panel_context_visible.get() and selected:
+                self.set_context_panel_visible(False)
+            else:self.open_context_options()
+            return
+        if not self.panel_visibility[panel_name].get():
+            self.open_context_options();return
+        if panel_name in self.panel_floating:
+            self.hide_panel(panel_name);return
+        tab=self.panel_tabs[panel_name];owner=self.panel_home[panel_name]
+        try:
+            selected=str(owner.select())==str(tab)
+            present=str(tab) in owner.tabs()
+        except tk.TclError:
+            selected=False;present=False
+        if selected and present:self.hide_panel(panel_name)
+        else:self.open_context_options()
+
+    def set_context_palette_visible(self,name,visible,save=True):
+        if name not in CONTEXT_PANEL_NAMES or self.panel_groups.get(name)!='context':
+            if name=='Strumento':self.panel_context_visible.set(False)
+            return
+        visible=bool(visible)
+        if name in self.panel_collapsed:self.expand_context_floating_panel(name,save=False)
+        if visible and name not in self.panel_floating and name not in self.panel_popovers:
+            geometry=self.context_palette_default_geometry(name)
+            self.detach_panel(name,geometry=geometry,save=False,popover=True)
+        elif visible and name in self.panel_popovers:
+            geometry=self.context_palette_default_geometry(name)
+            try:self.root.tk.call('wm','geometry',self.panel_tabs[name]._w,geometry)
+            except tk.TclError:pass
+            self.panel_geometry[name]=geometry
+        if visible:
+            try:
+                self.root.tk.call('wm','deiconify',self.panel_tabs[name]._w)
+                self.root.tk.call('raise',self.panel_tabs[name]._w)
+            except tk.TclError as error:
+                self.status.set(f'Impossibile aprire il pannello {name}: {error}')
+                visible=False
+        elif name in self.panel_floating or name in self.panel_popovers:
+            tab=self.panel_tabs[name]
+            try:
+                geometry=self.root.tk.call('wm','geometry',tab._w)
+                if geometry:self.panel_geometry[name]=normalize_window_geometry(
+                    geometry,self.root.winfo_screenwidth(),self.root.winfo_screenheight())
+                self.root.tk.call('wm','withdraw',tab._w)
+            except tk.TclError as error:
+                self.status.set(f'Impossibile nascondere il pannello {name}: {error}')
+                return
+        if name=='Strumento':self.panel_context_visible.set(visible)
+        self.panel_visibility[name].set(visible)
+        self.refresh_context_panel_rail()
+        self.refresh_context_panel_icons()
+        if save:self.schedule_panel_layout_save()
+
+    def toggle_context_palette(self,name):
+        if name in CONTEXT_PANEL_NAMES and self.panel_groups.get(name)=='context':
+            if name in self.panel_floating:self.toggle_context_floating_panel(name)
+            else:self.set_context_palette_visible(name,not self.panel_visibility[name].get())
+        elif self.panel_visibility.get(name) and self.panel_visibility[name].get():
+            self.hide_panel(name)
+        else:
+            self.show_panel(name)
+
+    def toggle_context_floating_panel(self,name,save=True):
+        """Toggle a detached palette between its square launcher and open panel."""
+        if name not in CONTEXT_PANEL_NAMES or name not in self.panel_floating:return
+        if name in self.panel_collapsed:
+            self.expand_context_floating_panel(name,save=save)
+        elif not self.panel_visibility[name].get():
+            self.show_panel(name,save=save)
+        else:
+            self.collapse_context_floating_panel(name,save=save)
+
+    def collapse_context_floating_panel(self,name,save=True):
+        if name not in CONTEXT_PANEL_NAMES or name not in self.panel_floating:return
+        tab=self.panel_tabs[name]
+        try:
+            geometry=self.root.tk.call('wm','geometry',tab._w)
+            if geometry:self.panel_geometry[name]=normalize_window_geometry(
+                geometry,self.root.winfo_screenwidth(),self.root.winfo_screenheight())
+            geometry=self.panel_geometry.get(name,'')
+            import re
+            match=re.fullmatch(r'(\d+)x(\d+)\+(-?\d+)\+(-?\d+)',str(geometry))
+            if match is None:return
+            _,_,x,y=map(int,match.groups())
+            self.root.tk.call('wm','minsize',tab._w,44,44)
+            self.panel_collapsed.add(name)
+            self.panel_scroll_canvases[name].pack_forget()
+            self.panel_scrollbars[name].pack_forget()
+            self.hide_panel_resize_grips(name)
+            self.refresh_context_panel_icons()
+            self.root.tk.call('wm','geometry',tab._w,f'48x48+{x}+{y}')
+            self.root.tk.call('wm','deiconify',tab._w)
+            self.root.tk.call('raise',tab._w)
+            self.panel_visibility[name].set(True)
+            if name=='Strumento':self.panel_context_visible.set(True)
+        except (AttributeError,tk.TclError,TypeError,ValueError) as error:
+            self.status.set(f'Impossibile ridurre il pannello a quadratino: {error}')
+            self.panel_collapsed.discard(name)
+            return
+        self.refresh_context_panel_rail()
+        if save:self.schedule_panel_layout_save()
+
+    def expand_context_floating_panel(self,name,save=True):
+        if name not in self.panel_collapsed:return
+        tab=self.panel_tabs[name]
+        geometry=self.panel_geometry.get(name) or self.context_palette_default_geometry(name)
+        try:
+            geometry=normalize_window_geometry(geometry,
+                self.root.winfo_screenwidth(),self.root.winfo_screenheight())
+            self.root.tk.call('wm','minsize',tab._w,
+                min(320,self.root.winfo_screenwidth()),min(240,self.root.winfo_screenheight()))
+            self.root.tk.call('wm','geometry',tab._w,geometry)
+            scrollbar=self.panel_scrollbars[name];canvas=self.panel_scroll_canvases[name]
+            scrollbar.pack(side='right',fill='y')
+            canvas.pack(side='left',fill='both',expand=True)
+            header=self.panel_headers[name]
+            header.pack_forget()
+            header.pack(fill='x',padx=6,pady=4,before=canvas)
+            self.panel_collapsed.discard(name)
+            self.refresh_context_panel_icons()
+            self.root.tk.call('wm','deiconify',tab._w)
+            self.root.tk.call('raise',tab._w)
+            self.panel_visibility[name].set(True)
+            if name=='Strumento':self.panel_context_visible.set(True)
+            self.place_panel_resize_grips(name)
+        except (AttributeError,tk.TclError,TypeError,ValueError) as error:
+            self.status.set(f'Impossibile riaprire il pannello: {error}')
+            return
+        self.refresh_context_panel_rail()
+        if save:self.schedule_panel_layout_save()
+
+    def set_context_panel_visible(self,visible,save=True):
+        """Compatibility wrapper for the contextual tool palette."""
+        self.set_context_palette_visible('Strumento',visible,save=save)
+
+    def reattach_context_palette(self,name='Strumento',save=True):
+        """Snap a floating contextual panel beside its matching icon."""
+        if name in self.panel_collapsed:self.expand_context_floating_panel(name,save=False)
+        # Restore the matching square briefly so a contextual tab embedded in
+        # another group can be moved back to its own rail anchor.
+        self.refresh_context_panel_rail(force_show=name)
+        if self.panel_groups.get(name)!='context':
+            self.move_panel_group(name,'context',save=False,select=False,open_context=False)
+            self.refresh_context_panel_rail(force_show=name)
+        geometry=self.context_palette_default_geometry(name)
+        if name not in self.panel_floating:
+            self.panel_geometry[name]=geometry
+            self.set_context_palette_visible(name,True,save=save)
+            self.refresh_context_panel_rail()
+            return
+        try:
+            tab=self.panel_tabs[name]
+            self.root.tk.call('wm','geometry',tab._w,geometry)
+            self.panel_floating.pop(name,None)
+            self.panel_popovers.add(name)
+            self.panel_geometry[name]=geometry
+            self.place_panel_resize_grips(name)
+            self.root.tk.call('wm','deiconify',tab._w)
+            self.root.tk.call('raise',tab._w)
+        except tk.TclError as error:
+            self.status.set(f'Impossibile riagganciare il pannello {name}: {error}')
+            return
+        self.panel_visibility[name].set(True)
+        if name=='Strumento':self.panel_context_visible.set(True)
+        self.refresh_context_panel_rail()
+        if save:self.schedule_panel_layout_save()
 
     def tool_drag_press(self,event,name):
         self.tool_drag={'source':name,'start':(event.x_root,event.y_root),'moved':False,'target':None}
@@ -1305,7 +2176,7 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
             self.toolbox_handle.configure(text='⠿  STRUMENTI')
             self.toolbox_handle.pack(anchor='w',padx=6,pady=(0,8))
             self.toolbox_instructions.pack(anchor='w',padx=6,pady=(0,5))
-            self.toolbox.pack(anchor='w')
+            self.toolbox.pack(anchor='center')
             self.toolbox_separator.configure(orient='horizontal')
             self.rail_color_panel.pack(fill='x',pady=(7,3))
             self.color_pair_canvas.pack(anchor='center',pady=(0,2))
@@ -1334,7 +2205,11 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
 
     def route_puppet_hotkey(self,event,command=None):
         if getattr(self,'puppet',None) is not None:
-            if isinstance(self.root.focus_get(),(tk.Entry,ttk.Entry,ttk.Spinbox,ttk.Combobox,tk.Text)):return
+            key=str(getattr(event,'keysym','')).lower()
+            text_focus=isinstance(self.root.focus_get(),(tk.Entry,ttk.Entry,ttk.Spinbox,ttk.Combobox,tk.Text))
+            # Enter confirms Puppet Warp even when focus is still on one of its
+            # numeric controls; other global shortcuts remain suppressed there.
+            if text_focus and key not in ('return','kp_enter'):return
             handled=self.puppet_key_action(event)
             if handled:return handled
         if command is not None:return self.shortcut(command)
@@ -1485,6 +2360,15 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         if is_project_file(path):
             document,settings=Document.load(path)
             session=load_session(path,cache_dir()/'videos')
+            try:
+                edit_history=read_edit_history(path,document)
+                history_error=None
+            except (OSError,ValueError,KeyError,zipfile.BadZipFile) as error:
+                edit_history=None;history_error=str(error)
+            if edit_history is not None or history_error:
+                if session is None:session={}
+                session['_edit_history']=edit_history
+                session['_edit_history_error']=history_error
         else:
             document=Document.from_owned_image(load_image(path));settings={};session=None
         composite=document.composite_for_display()
@@ -1511,18 +2395,20 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         self.cached_document=composite;self.cached_revision=(id(self.doc),self.doc.composition_revision)
         self.display_cache_key=None;self.display_cache_refs=None
         self.view.set('Trasparenza');self.refresh_layers();self.fit()
-        # Establish the newly opened document's first undo point before a restored
-        # video overlay can start its own background job.
-        self.edit_history.record()
-        if session:
-            self.video_info=session['info'];self.video_results=session['results'];self.video_offsets={int(k):tuple(v) for k,v in session.get('offsets',{}).items()};self.video_enabled=set(session['enabled']);self.video_deleted=set(session['deleted']);self.video_history=[]
-            self.video_processed.set(session['processed']);self.video_current=session['current'];self.refresh_video_list()
-            for var,key in [(self.video_start,'start'),(self.video_end,'end'),(self.video_every,'every')]:var.set(session[key])
+        # Restore the video session first so the persisted history's current
+        # checkpoint can be rebound to the actual relocated frame-cache paths.
+        video_session=session if session and 'info' in session else None
+        edit_history=session.get('_edit_history') if session else None
+        history_error=session.get('_edit_history_error') if session else None
+        if video_session:
+            self.video_info=video_session['info'];self.video_results=video_session['results'];self.video_offsets={int(k):tuple(v) for k,v in video_session.get('offsets',{}).items()};self.video_enabled=set(video_session['enabled']);self.video_deleted=set(video_session['deleted']);self.video_history=[]
+            self.video_processed.set(video_session['processed']);self.video_current=video_session['current'];self.refresh_video_list()
+            for var,key in [(self.video_start,'start'),(self.video_end,'end'),(self.video_every,'every')]:var.set(video_session[key])
             self.video_label.set(f'{Path(self.video_info["source"]).name} • {self.video_info["count"]} frame')
-            self.video_overlay.set(session['overlay'])
-            if session['overlay']:
+            self.video_overlay.set(video_session['overlay'])
+            if video_session['overlay']:
                 self.video_is_overlay=True;self.video_document=None
-                if 'offsets' not in session and session['processed'] and self.video_results:
+                if 'offsets' not in video_session and video_session['processed'] and self.video_results:
                     # Old projects saved a flattened mixture; rebuild only the saved processed frames.
                     self.video_enabled.intersection_update(self.video_results)
                     reference=self.video_results.get(self.video_current,next(iter(self.video_results.values())))
@@ -1530,7 +2416,15 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
                     self.refresh_video_list();self.refresh_video_overlay()
                 else:self.refresh_layers();self.fit()
             elif self.video_current in self.video_rows:self.load_video_frame(self.video_current)
-        self.status.set('Progetto aperto, inclusa la sessione video.' if session else 'Documento aperto.')
+        if edit_history is not None:
+            from redo import capture
+            self.edit_history.load_data(edit_history,self.doc,capture(self)[4])
+            self.status.set(localization.tr('Documento aperto')+' · '+localization.tr('Storia'))
+        else:
+            self.edit_history.record()
+            self.status.set('Progetto aperto, inclusa la sessione video.' if video_session else 'Documento aperto.')
+        if history_error:
+            self.status.set(localization.tr('Cronologia non caricata; il documento è stato aperto.')+' '+history_error)
 
     def toggle_delete_color_view(self):
         self.render()
@@ -1609,7 +2503,7 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         self.layer_rows=list(range(len(self.doc.layers)-1,-1,-1))
         self.layer_row_by_identity={self.doc.layers[index].identity:row for row,index in enumerate(self.layer_rows)}
         if self.layer_selection_anchor not in valid:self.layer_selection_anchor=self.doc.layer.identity
-        labels=tuple(f"[{'●' if self.doc.layers[index].visible else '○'}] {self.doc.layers[index].name}" for index in self.layer_rows)
+        labels=tuple(Studio.layer_label(self.doc.layers[index]) for index in self.layer_rows)
         rebuild=labels!=getattr(self,'_layer_list_labels',None) or self.layer_list.size()!=len(labels)
         if rebuild:
             self.layer_list_items.set(labels)
@@ -1626,6 +2520,7 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         anchor_row=self.layer_row_by_identity.get(self.layer_selection_anchor,self.layer_rows.index(self.doc.active))
         self.layer_selection_anchor=self.doc.layers[self.layer_rows[anchor_row]].identity
         self.layer_list.selection_anchor(anchor_row)
+        Studio.sync_layer_option_controls(self)
         self.layer_list.yview_moveto(scroll);self.layer_list.xview_moveto(horizontal)
 
     def refresh_layer_selection(self):
@@ -1648,6 +2543,76 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         self.layer_selection_anchor=self.doc.layers[self.layer_rows[anchor_row]].identity
         self.layer_list.selection_anchor(anchor_row)
         self.layer_opacity.set(self.doc.layer.opacity)
+        Studio.sync_layer_option_controls(self)
+        Studio.sync_layer_styles_panel(self)
+
+    @staticmethod
+    def layer_label(layer):
+        group=(f'{layer.group_name} › ' if layer.group_id else '')
+        group_state='' if layer.group_visible else '⦸ '
+        return f"[{'●' if layer.visible else '○'}] {group_state}{group}{layer.name}"
+
+    def sync_layer_option_controls(self):
+        if self.doc is None or not hasattr(self,'layer_blend_combo'):return
+        labels={'normal':'Normale','multiply':'Moltiplica','screen':'Scolora','overlay':'Sovrapponi',
+                'darken':'Scurisci','lighten':'Schiarisci','difference':'Differenza','add':'Aggiungi'}
+        self.layer_options_sync=True
+        try:
+            layer=self.doc.layer
+            self.layer_blend_mode.set(labels.get(layer.blend_mode,'Normale'))
+            self.layer_lock_pixels.set(layer.lock_pixels);self.layer_lock_alpha.set(layer.lock_alpha)
+            self.layer_lock_position.set(layer.lock_position);self.layer_clip_to_below.set(layer.clipped_to_below)
+        finally:self.layer_options_sync=False
+
+    def apply_layer_options(self,event=None):
+        if self.layer_options_sync or self.doc is None or self.busy:return
+        labels={'Normale':'normal','Moltiplica':'multiply','Scolora':'screen','Sovrapponi':'overlay',
+                'Scurisci':'darken','Schiarisci':'lighten','Differenza':'difference','Aggiungi':'add'}
+        mode=labels.get(self.layer_blend_mode.get(),'normal')
+        layer=self.doc.layer
+        values=(mode,bool(self.layer_lock_pixels.get()),bool(self.layer_lock_alpha.get()),
+                bool(self.layer_lock_position.get()),bool(self.layer_clip_to_below.get()))
+        previous=(layer.blend_mode,layer.lock_pixels,layer.lock_alpha,layer.lock_position,layer.clipped_to_below)
+        if values==previous:return
+        def apply():
+            self.doc.checkpoint()
+            (layer.blend_mode,layer.lock_pixels,layer.lock_alpha,layer.lock_position,
+             layer.clipped_to_below)=values
+            self.doc.changed(composition=(values[0]!=previous[0] or values[4]!=previous[4]))
+        self.action(apply,localization.tr('Proprietà del livello aggiornate. Ctrl+Z annulla.'))
+
+    def group_selected_layers(self):
+        if self.doc is None or self.busy:return
+        indices=self.selected_layer_indices()
+        if len(indices)<2:self.status.set(localization.tr('Seleziona almeno due livelli da raggruppare.'));return
+        names={layer.group_name.casefold() for layer in self.doc.layers if layer.group_id}
+        name='Gruppo';suffix=2
+        while name.casefold() in names:name=f'Gruppo {suffix}';suffix+=1
+        self.action(lambda:self.doc.group_layers(indices,name),
+                    localization.tr('Livelli raggruppati. Ctrl+Z annulla.'))
+
+    def ungroup_selected_layers(self):
+        if self.doc is None or self.busy:return
+        indices=self.selected_layer_indices()
+        self.action(lambda:self.doc.ungroup_layers(indices),
+                    localization.tr('Livelli separati dal gruppo. Ctrl+Z annulla.'))
+
+    def select_active_group(self):
+        if self.doc is None or self.busy:return
+        group_id=self.doc.layer.group_id
+        if not group_id:self.status.set(localization.tr('Il livello attivo non appartiene a un gruppo.'));return
+        self.selected_layer_ids={self.doc.layers[index].identity for index in self.doc.group_indices(group_id)}
+        self.layers_deselected=False;self.selected_layer_revision+=1
+        self.refresh_layer_selection();self.render()
+
+    def toggle_active_group_visibility(self):
+        if self.doc is None or self.busy:return
+        group_id=self.doc.layer.group_id
+        if not group_id:self.status.set(localization.tr('Il livello attivo non appartiene a un gruppo.'));return
+        indices=self.doc.group_indices(group_id)
+        visible=not all(self.doc.layers[index].group_visible for index in indices)
+        self.action(lambda:self.doc.set_group_visible(group_id,visible),
+                    localization.tr('Visibilità del gruppo aggiornata. Ctrl+Z annulla.'))
 
     def selected_layer_indices(self,include_active_fallback=True):
         if self.doc is None: return []
@@ -2118,9 +3083,14 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
             self.video_info['count']=count;self.video_results=results;self.video_offsets=offsets;self.video_enabled=enabled
             self.refresh_video_list();self.refresh_layers();self.render();return
         if (self.root.focus_get() is self.video_list or (self.video_is_overlay and not self.doc.history)) and self.video_history:
-            self.video_enabled,self.video_deleted,self.video_results,self.video_offsets,video_size=self.video_history.pop()
-            self.video_info['size']=list(video_size);self.overlay_saved_key=(id(self.doc),self.doc.revision)
-            self.refresh_video_list();self.refresh_video_overlay();return
+            state=self.video_history.pop()
+            (self.video_enabled,self.video_deleted,self.video_results,self.video_offsets,
+             video_size,video_count,processed,self.selection_maps,self.selection_owner,selection)=state
+            self.video_info['size']=list(video_size);self.video_info['count']=video_count
+            self.video_processed.set(processed);self.overlay_saved_key=(id(self.doc),self.doc.revision)
+            self.video_document=None;self.refresh_video_list();self.refresh_video_overlay()
+            if self.doc is not None:self.doc.selection=selection
+            return
         self.opacity_stroke=None;self.paint_stroke=None;self.paint_stroke_state=None;self.paint_dirty=None
         if self.lasso_history and self.lasso_history[-1][:2]==(id(self.doc),self.doc.revision):
             self.restore_lasso_checkpoint(self.lasso_history.pop())
@@ -2143,7 +3113,9 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
     def fill_selection(self):
         if self.doc is None or self.busy or not self.finish_selection(): return
         self.preview_ai.set(False)
-        self.action(lambda:self.doc.fill(self.foreground.get(),self.brush_opacity.get()),'Area riempita con il colore scelto. Ctrl+Z annulla.')
+        gradient=self.fill_gradient.config()
+        opacity=self.fill_gradient.opacity.get() if gradient else self.brush_opacity.get()
+        self.action(lambda:self.doc.fill(self.foreground.get(),opacity,gradient=gradient),'Area riempita con il colore scelto. Ctrl+Z annulla.')
 
     @staticmethod
     def _content_fill_composite(document,layer):
@@ -2159,6 +3131,8 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
 
     def content_fill(self,source_mask=None,sample_image=None,target_image=None):
         if self.doc is None or self.busy or not self.finish_selection(): return
+        if getattr(self.doc.layer,'lock_pixels',False) or getattr(self.doc.layer,'lock_alpha',False):
+            self.status.set(localization.tr('Il livello attivo è bloccato.'));return
         if self.doc.selection is None or not self.doc.selection.getbbox():
             self.status.set('Seleziona prima la zona da ricostruire.');return
         layer=self.doc.layer;identity=layer.identity
@@ -2313,7 +3287,8 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
     def feather_selected(self):
         if self.doc is None or self.busy: return
         self.auto_selection=False
-        self.action(lambda:self.doc.feather_selection(self.selection_feather.get()),'Selezione sfumata: Canc attenua i pixel parzialmente selezionati.')
+        self.action(lambda:self.doc.feather_selection(self.selection_feather.get(),intensity=self.selection_feather_intensity.get(),
+                    sharpness=self.selection_feather_sharpness.get()),'Sfumatura e nettezza applicate alla selezione.')
 
     def color_range_dialog(self):
         if self.doc is None or self.busy or not self.finish_selection(): return
@@ -2431,6 +3406,7 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
             self.free_transform_state['hover']=None;self.draw_free_transform()
 
     def reset_held_selection_keys(self,event=None):
+        if hasattr(self,'brush_line'):self.cancel_brush_line()
         self.lasso_key_ctrl=False;self.lasso_key_shift=False;self.lasso_key_alt=False;self.lasso_plus_key=None
         self.lasso_key_space=False;self.lasso_angle_drag=None
         self.lasso_combo_down=False;self.cursor_modifier_state=0;self.lasso_magnet_target=None
@@ -2457,6 +3433,7 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
 
     def lasso_key_press(self,event):
         if isinstance(self.root.focus_get(),(tk.Entry,tk.Text,ttk.Entry,ttk.Spinbox,ttk.Combobox)) or self.root.grab_current() is not None:return
+        if self.tool.get()=='Pennello':return self.brush_line_key(event,True)
         was_shift=self.lasso_key_shift
         if event.keysym=='space' and is_lasso_tool(self.tool.get()):
             if not self.lasso_key_space and self.lasso_points and self.lasso_press_start is not None:
@@ -2482,6 +3459,7 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         if (is_lasso_tool(self.tool.get()) or is_wand_tool(self.tool.get())):self.draw_lasso_preview();self.draw_brush_cursor()
 
     def lasso_key_release(self,event):
+        if self.tool.get()=='Pennello':return self.brush_line_key(event,False)
         if event.keysym=='space':self.lasso_key_space=False;self.lasso_angle_drag=None
         if event.keysym in ('Shift_L','Shift_R'): self.lasso_key_shift=False;self.cursor_modifier_state&=~1
         if event.keycode==self.lasso_plus_key: self.lasso_plus_key=None
@@ -2563,6 +3541,7 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         self.lasso_last_time=time.monotonic();return True
 
     def brush_cursor(self,event):
+        if getattr(self,"brush_line",None):self.preview_brush_line(event)
         self.cursor_position=(event.x,event.y);self.cursor_modifier_state=event.state
         # Windows does not always include Alt in the Motion state; keep the
         # key binding's state until KeyRelease instead of dropping the icon.
@@ -2586,7 +3565,28 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
 
     def draw_brush_cursor(self):
         if not hasattr(self,'canvas'): return
+        import brush_library
+        previous=getattr(self,'_stamp_cursor',None)
+        self._stamp_cursor=None
+        stamp_key=None
+        if (self.doc is not None and self.cursor_position is not None and hasattr(self,'scale')
+                and self.tool.get() in ('Pennello','Gomma') and not self.eyedropper_is_active()
+                and brush_library.sampled(self.brush_tip.get())):
+            opts=getattr(self,'dynamic_vars',{})
+            shape=tuple(opts[k].get() if k in opts else None for k in
+                        ('angle','roundness','flip_x','flip_y','follow'))
+            stamp_key=(self.brush_tip.get(),self.brush.get(),self.scale,shape,
+                       self.brush_cursor_angle if shape[-1] else 0)
+            if previous and previous[0]==stamp_key and self.canvas.type(previous[3]):
+                x=self.canvas.canvasx(self.cursor_position[0])
+                y=self.canvas.canvasy(self.cursor_position[1])
+                self.canvas.move('brush_cursor',x-previous[1],y-previous[2])
+                self.canvas.tag_raise('brush_cursor')
+                self._stamp_cursor=(stamp_key,x,y,previous[3])
+                return
         self.canvas.delete('brush_cursor')
+        self.canvas.delete('brush_overlay')
+        self.clone_overlay_photo=None
         if self.eyedropper_is_active():self.draw_eyedropper_cursor();return
         self.canvas.delete('eyedropper_cursor');self.canvas.delete('eyedropper_hotspot');self.eyedropper_cursor_item=None
         if (is_lasso_tool(self.tool.get()) or is_wand_tool(self.tool.get())) and self.cursor_position is not None:
@@ -2620,29 +3620,84 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         if self.tool.get()=='Riempi':
             self.canvas.configure(cursor='crosshair');return
         if self.doc is None or self.cursor_position is None or self.tool.get() not in ('Pennello','Gomma','Timbro clone') or not hasattr(self,'scale'): return
-        if self.root.grab_current() is not None: return
         x,y=self.cursor_position
         x,y=self.canvas.canvasx(x),self.canvas.canvasy(y)
-        radius=max(.5,self.brush.get()*self.scale)
-        self.canvas.configure(cursor='crosshair')
-        box=(x-radius,y-radius,x+radius,y+radius)
-        if self.brush_tip.get()=='Quadrata':shape=self.canvas.create_rectangle
-        elif self.brush_tip.get()=='Diamante':
-            shape=lambda left,top,right,bottom,**options:self.canvas.create_polygon(
-                (left+right)/2,top,right,(top+bottom)/2,(left+right)/2,bottom,left,(top+bottom)/2,**options)
-        else:shape=self.canvas.create_oval
-        shape(*box,outline='black',width=3,tags='brush_cursor')
-        shape(*box,outline='white',width=1,tags='brush_cursor')
+        radius=max(.5,self.brush.get()*self.scale/2)
+        self.canvas.configure(cursor='none')
+        if (self.tool.get()=='Timbro clone' and self.doc is not None and self.clone_source is not None
+                and self.clone_source.get('doc') is self.doc
+                and getattr(self,'clone_show_overlay',None) is not None and self.clone_show_overlay.get()
+                and not (self.clone_stroke is not None and self.clone_overlay_auto_hide.get())):
+            target=((x-self.ox)/self.scale,(y-self.oy)/self.scale)
+            if 0<=target[0]<self.doc.size[0] and 0<=target[1]<self.doc.size[1]:
+                stroke=self.clone_stroke
+                if stroke is not None and stroke.get('doc') is self.doc:
+                    source_image=stroke['image'];sample=(target[0]+stroke['offset'][0],target[1]+stroke['offset'][1])
+                else:
+                    source_image=self.clone_sample_image()
+                    source_state=self.clone_source
+                    base=source_state.get('offset')
+                    if base is None:base=(source_state['point'][0]-target[0],source_state['point'][1]-target[1])
+                    sample=(target[0]+base[0]+self.clone_offset_x.get(),
+                            target[1]+base[1]+self.clone_offset_y.get())
+                if source_image is not None:
+                    preview=clone_overlay_patch(source_image,sample,max(.5,float(self.brush.get())/2),
+                        self.brush_hardness.get(),self.brush_tip.get(),self.clone_overlay_opacity.get(),
+                        self.clone_rotation.get(),self.clone_flip_horizontal.get(),self.clone_flip_vertical.get(),
+                        self.clone_scale_x.get()/100,self.clone_scale_y.get()/100,self.clone_invert.get())
+                    preview_zoom=self.scale
+                    max_side=1200
+                    if max(preview.size)*preview_zoom>max_side:preview_zoom=max_side/max(preview.size)
+                    output_size=(max(1,round(preview.width*preview_zoom)),max(1,round(preview.height*preview_zoom)))
+                    if output_size!=preview.size:
+                        preview=preview.resize(output_size,Image.Resampling.NEAREST if self.scale>=4 else Image.Resampling.BILINEAR)
+                    self.clone_overlay_photo=ImageTk.PhotoImage(preview,master=self.root)
+                    self.canvas.create_image(x,y,anchor='center',image=self.clone_overlay_photo,
+                                             tags=('render_overlay','brush_overlay'))
+        tip=self.brush_tip.get()
+        sampled=brush_library.sampled(tip)
+        if sampled:
+            import numpy as np
+            opts=getattr(self,'dynamic_vars',{})
+            def value(key,default=0):
+                return opts[key].get() if key in opts else default
+            angle=math.radians(value('angle'))+(self.brush_cursor_angle if value('follow') else 0)
+            c,s=math.cos(angle),math.sin(angle)
+            transform=np.array([[c,s],[-s,c]])*2*radius
+            transform[0]*=1-2*value('flip_x')
+            transform[1]*=(1-2*value('flip_y'))*value('roundness',100)/100
+            try:paths=brush_library.cursor_contours(tip,min(512,max(8,round(radius*2))))
+            except OSError:paths=()
+            for path in paths:
+                coords=((path@transform)+(x,y)).ravel().tolist()
+                self.canvas.create_line(*coords,fill='black',width=2,tags='brush_cursor')
+                self.canvas.create_line(*coords,fill='white',width=1,tags='brush_cursor')
+        else:
+            shape_kind,outline=brush_tip_outline(tip,x,y,radius,self.brush_cursor_angle)
+            create_shape=self.canvas.create_polygon if shape_kind=='polygon' else self.canvas.create_oval
+            create_shape(*outline,fill='',outline='black',width=3,tags='brush_cursor')
+            create_shape(*outline,fill='',outline='white',width=1,tags='brush_cursor')
+        for coords in ((x-3,y,x+3,y),(x,y-3,x,y+3)):
+            self.canvas.create_line(*coords,fill='black',width=3,tags='brush_cursor')
+            self.canvas.create_line(*coords,fill='white',width=1,tags='brush_cursor')
         if self.tool.get()=='Timbro clone' and self.clone_source is not None:
             sample=self.clone_source['point']
             if self.clone_source['offset'] is not None:
                 point=self.point(type('Pointer',(),dict(x=self.cursor_position[0],y=self.cursor_position[1]))())
-                if point is not None:sample=(point[0]+self.clone_source['offset'][0],point[1]+self.clone_source['offset'][1])
+                if point is not None:sample=(point[0]+self.clone_source['offset'][0]+self.clone_offset_x.get(),
+                                             point[1]+self.clone_source['offset'][1]+self.clone_offset_y.get())
+            else:sample=(sample[0]+self.clone_offset_x.get(),sample[1]+self.clone_offset_y.get())
             sx,sy=self.ox+sample[0]*self.scale,self.oy+sample[1]*self.scale
             self.canvas.create_line(sx-7,sy,sx+7,sy,fill='#ffd64d',tags='brush_cursor');self.canvas.create_line(sx,sy-7,sx,sy+7,fill='#ffd64d',tags='brush_cursor')
-        if self.brush_edge.get()=='Graduale':
+        if not sampled and self.brush_edge.get()=='Graduale':
             inner=radius*min(99,self.brush_hardness.get())/100
-            if inner>1: shape(x-inner,y-inner,x+inner,y+inner,outline='white',dash=(2,3),tags='brush_cursor')
+            if inner>1:
+                inner_kind,inner_outline=brush_tip_outline(self.brush_tip.get(),x,y,inner,self.brush_cursor_angle)
+                inner_shape=self.canvas.create_polygon if inner_kind=='polygon' else self.canvas.create_oval
+                inner_shape(*inner_outline,fill='',outline='white',dash=(2,3),tags='brush_cursor')
+        self.canvas.tag_raise('brush_cursor')
+        if stamp_key is not None:
+            self._stamp_cursor=(stamp_key,x,y,self.canvas.find_withtag('brush_cursor')[0])
 
     def eyedropper_is_active(self):
         return (getattr(self,'color_picker',None) is not None or self.tool.get()=='Contagocce' or
@@ -2866,9 +3921,15 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         if self.paint_dirty is None: self.paint_base_revision=self.doc.composition_revision
         slider_hardness=max(0,min(100,self.brush_hardness.get()))
         hardness=100 if self.brush_edge.get()=='Netto' or slider_hardness==100 else slider_hardness
-        self.doc.paint(p,self.brush.get(),erase=self.tool.get()=='Gomma',previous=previous,
+        if getattr(self,'brush_effects',None) and self.tool.get()=='Pennello' and self.paint_stroke_state is not None:
+            self.paint_stroke_state.setdefault('style_tiles',{})
+        self.doc.paint(p,max(.5,float(self.brush.get())/2),erase=self.tool.get()=='Gomma',previous=previous,
                        opacity=self.brush_opacity.get(),hardness=hardness,color=self.foreground.get(),inplace=self.paint_stroke==(id(self.doc),self.doc.layer.identity),
                        stroke_state=self.paint_stroke_state,tip=self.brush_tip.get(),
+                       options={k:v.get() for k,v in getattr(self,'dynamic_vars',{}).items()},
+                       palette=self.brush_colors if getattr(self,'brush_multicolor',False) else (),
+                       feather=self.brush_feather.get() if hasattr(self,'brush_feather') else 0,
+                       weights=getattr(self,'brush_weights',()),tip_gradient=getattr(self,'brush_gradient',None),
                        spacing=self.brush_spacing.get(),flow=self.brush_flow.get())
         if self.paint_stroke_state and self.paint_stroke_state.get('spacing_degraded') and not self.paint_stroke_state.get('spacing_warning'):
             self.paint_stroke_state['spacing_warning']=True
@@ -2953,6 +4014,7 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         self.keep_ai_preview_before_action()
         self.lasso_preset_combo.configure(state='disabled')
         self.preset_combo.configure(state='disabled')
+        self.set_commandbar_total_progress_visible(False)
         self.busy=True;self.status.set(message);self.phase_progress['value']=0
         self.update_operation_progress(message,0);self.set_commandbar_progress_visible(True)
         for button in self.buttons: button.configure(state='disabled')
@@ -2987,12 +4049,39 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
             except (TypeError,ValueError):value=None
             if value is not None:
                 self.phase_progress['value']=value
-                self.progress_text.set(f'{round(value)}%')
+                caption=localization.tr(self.commandbar_progress_item_caption)
+                self.progress_text.set(f'{caption}: {round(value)}%' if self.commandbar_total_progress_visible else f'{round(value)}%')
                 return
-        self.progress_text.set('…')
+        caption=localization.tr(self.commandbar_progress_item_caption)
+        self.progress_text.set(f'{caption}: …' if self.commandbar_total_progress_visible else '…')
+
+    def update_dual_operation_progress(self,label,level_percent,total_percent,item_caption='Livello'):
+        self.set_commandbar_progress_visible(True)
+        self.set_commandbar_total_progress_visible(True)
+        self.status.set(str(label))
+        self.commandbar_progress_item_caption=item_caption
+        item_caption=localization.tr(item_caption)
+        if level_percent is None:
+            self.progress_text.set(f'{item_caption}: …')
+            self.phase_progress.configure(mode='indeterminate')
+            self.phase_progress.start(12)
+        else:
+            try:level=max(0.0,min(100.0,float(level_percent)))
+            except (TypeError,ValueError):level=0.0
+            self.phase_progress.stop();self.phase_progress.configure(mode='determinate')
+            self.progress_text.set(f'{item_caption}: {round(level)}%')
+            self.phase_progress['value']=level
+        try:total=max(0.0,min(99.0,float(total_percent)))
+        except (TypeError,ValueError):total=0.0
+        self.total_progress_text.set(f'{localization.tr("Totale")}: {round(total)}%')
+        self.commandbar_total_progress['value']=total
 
     def video_checkpoint(self):
-        self.video_history.append((set(self.video_enabled),set(self.video_deleted),dict(self.video_results),dict(self.video_offsets),tuple(self.video_info['size'])))
+        self.video_history.append((set(self.video_enabled),set(self.video_deleted),dict(self.video_results),
+                                   dict(self.video_offsets),tuple(self.video_info['size']),
+                                   self.video_info['count'],self.video_processed.get(),
+                                   dict(self.selection_maps),self.selection_owner,
+                                   self.doc.selection if self.doc is not None else None))
         self.video_history=self.video_history[-12:]
 
     def refresh_video_list(self,changed_indices=None,force_rebuild=False):
@@ -3077,6 +4166,108 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
             if index in self.video_enabled: self.video_enabled.remove(index)
             else: self.video_enabled.add(index)
         self.refresh_video_list(changed_indices=indices);self.show_video_layers(indices)
+
+    def duplicate_video_frames(self):
+        if self.busy or self.video_info is None:return
+        indices=[self.video_rows[row] for row in self.video_list.curselection()
+                 if row<len(self.video_rows)]
+        if not indices:return
+        self.stash_video_frame()
+        info=self.video_info;size=tuple(info['size']);folder=Path(info['folder'])
+        images=[]
+        try:
+            for index in indices:
+                _,source,project=self.video_sources([index],prefer_results=True,positioned=True)[0]
+                if project and Path(project).exists():
+                    pixels=Document.load(project)[0].composite()
+                else:
+                    with Image.open(source) as image:pixels=image.convert('RGBA')
+                if pixels.size!=size:
+                    x,y=self.video_offsets.get(index,(0,0));canvas=Image.new('RGBA',size)
+                    left=max(0,-int(x));top=max(0,-int(y))
+                    right=min(pixels.width,size[0]-int(x));bottom=min(pixels.height,size[1]-int(y))
+                    if right>left and bottom>top:
+                        canvas.alpha_composite(pixels.crop((left,top,right,bottom)),
+                                               dest=(max(0,int(x)),max(0,int(y))))
+                    pixels=canvas
+                images.append(pixels)
+        except (OSError,ValueError) as error:
+            self.status.set(f'Impossibile leggere i frame da duplicare: {error}');return
+        self.video_checkpoint();checkpoint=self.video_history[-1];duplicates=[]
+        try:
+            for pixels,index in zip(images,indices):
+                new_index=info['count']+1;info['count']=new_index
+                path=folder/f'frame_{new_index:08d}.png';pixels.save(path)
+                thumb=pixels.copy();thumb.thumbnail((180,120));thumb.convert('RGB').save(folder/f'thumb_{new_index:08d}.jpg')
+                self.video_results[new_index]=str(path);self.video_offsets[new_index]=(0,0)
+                if index in self.video_enabled:self.video_enabled.add(new_index)
+                duplicates.append(new_index)
+        except (OSError,ValueError) as error:
+            (self.video_enabled,self.video_deleted,self.video_results,self.video_offsets,
+             video_size,video_count,processed,self.selection_maps,self.selection_owner,selection)=checkpoint
+            info['size']=list(video_size);info['count']=video_count;self.video_processed.set(processed)
+            if self.doc is not None:self.doc.selection=selection
+            self.video_history.pop();self.refresh_video_list(force_rebuild=True)
+            self.status.set(f'Impossibile duplicare i frame: {error}');return
+        self.video_processed.set(True);self.video_current=duplicates[-1]
+        self.refresh_video_list(force_rebuild=True);self.video_list.selection_clear(0,'end')
+        for index in duplicates:
+            row=self.video_row_by_index.get(index)
+            if row is not None:self.video_list.selection_set(row)
+        self.video_selection_anchor=duplicates[-1];self.video_list.activate(self.video_row_by_index[duplicates[-1]])
+        self.video_list.selection_anchor(self.video_row_by_index[duplicates[-1]]);self.video_list.focus_set()
+        if self.video_overlay.get():self.refresh_video_overlay()
+        else:self.load_video_frame(duplicates[-1])
+        self.status.set(f'Duplicati {len(duplicates)} frame in coda al video. Ctrl+Z annulla.')
+
+    def open_video_frames_as_layers(self,indices=None,merge=False):
+        if self.busy or self.video_info is None:return
+        if indices is None:
+            indices=[self.video_rows[row] for row in self.video_list.curselection()
+                     if row<len(self.video_rows)]
+        indices=tuple(sorted({int(index) for index in indices if index in self.video_rows}))
+        if not indices:self.status.set('Seleziona almeno un frame.');return
+        if merge and len(indices)<2:self.status.set('Seleziona almeno due frame da unire.');return
+        self.stash_video_frame();size=tuple(self.video_info['size']);layers=[]
+        try:
+            for index,source,project in self.video_sources(indices,prefer_results=True,positioned=True):
+                if project and Path(project).exists():pixels=Document.load(project)[0].composite()
+                else:
+                    with Image.open(source) as image:pixels=image.convert('RGBA')
+                if pixels.size!=size:
+                    x,y=map(int,self.video_offsets.get(index,(0,0)));canvas=Image.new('RGBA',size)
+                    left=max(0,-x);top=max(0,-y)
+                    right=min(pixels.width,size[0]-x);bottom=min(pixels.height,size[1]-y)
+                    if right>left and bottom>top:
+                        canvas.alpha_composite(pixels.crop((left,top,right,bottom)),
+                                               dest=(max(0,x),max(0,y)))
+                    pixels=canvas
+                visible=bool(merge or index in self.video_enabled)
+                layers.append(Layer(f'Frame {index}',pixels,0,0,visible,uuid.uuid4().hex))
+        except (OSError,ValueError) as error:
+            self.status.set(f'Impossibile aprire i frame come livelli: {error}');return
+        document=Document(Image.new('RGBA',size));document.layers=layers;document.active=len(layers)-1
+        document.selection=None;document.selection_maps={}
+        if merge:
+            try:document.merge_selected(range(len(layers)))
+            except ValueError as error:self.status.set(str(error));return
+            name=f'Frame uniti ({len(indices)})'
+        else:name=f'Frame come livelli ({len(indices)})'
+        def create():
+            self.doc=document;self.path=None;self.selection_maps={}
+            self.selection_owner=(id(document),document.layer.identity)
+            self.selected_layer_ids={layer.identity for layer in document.layers};self.layers_deselected=False
+            self.auto_selection=False;self.ai_mask=self.ai_layer=None;self.preview_ai.set(False)
+            self.only_selected.set(False);self.video_info=None;self.video_results={};self.video_offsets={}
+            self.video_enabled=set();self.video_deleted=set();self.video_history=[];self.video_paste_undo=[]
+            self.video_document=None;self.video_current=None;self.video_is_overlay=False;self.video_overlay.set(False)
+            self.video_label.set('Nessun video aperto');self.refresh_video_list();self.refresh_layers();self.fit()
+            return True
+        if self.document_tabs.open_one(None,create,new=True):
+            self.document_tabs.records[self.document_tabs.active]['name']=name
+            self.document_tabs.refresh();self.item_panels.select(self.panel_tabs['Livelli'])
+            self.status.set(f'Aperti {len(indices)} frame come livelli in una nuova scheda.'+
+                            (' Sono stati uniti.' if merge else ''))
 
     def delete_video_selected(self):
         if self.busy or self.video_info is None: return
@@ -3184,7 +4375,7 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         for layer in layers:
             row=self.layer_row_by_identity.get(layer.identity)
             if row is not None and 0<=row<len(self._layer_list_labels):
-                updates.append((row,f"[{'●' if layer.visible else '○'}] {layer.name}"))
+                updates.append((row,Studio.layer_label(layer)))
         if not updates:return
         if len(updates)>64:
             self.refresh_layers();return
@@ -3217,10 +4408,22 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         self.render()
 
     def confirm_tool(self):
+        if getattr(self,'puppet',None) is not None:
+            self.apply_puppet(self.puppet)
+            return
         if self.free_transform_state is not None: self.apply_free_transform();return
         self.apply_crop() if self.tool.get()=='Ritaglia' else self.close_lasso()
 
     def cancel_tool(self):
+        if hasattr(self,'brush_line'):self.cancel_brush_line()
+        if getattr(self,'segment_drag',None):
+            self.segment_drag=None
+            self.canvas.delete('segment_trace')
+            return
+        if getattr(self,'gradient_drag',None):
+            self.gradient_drag=None
+            self.canvas.delete('fill_direction')
+            return
         if self.free_transform_state is not None: self.cancel_free_transform();return
         self.cancel_crop() if self.tool.get()=='Ritaglia' else self.cancel_lasso()
 
@@ -3411,6 +4614,61 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         if self.busy or self.video_info is None: return
         self.video_overlay.set(True);self.refresh_video_overlay(visibility_only=True,changed_indices=changed_indices)
 
+    def video_context_menu(self,event):
+        if self.busy or self.video_info is None or not self.video_rows:return 'break'
+        row=self.video_list.nearest(event.y);box=self.video_list.bbox(row)
+        if box is None or not box[1]<=event.y<box[1]+box[3] or row>=len(self.video_rows):return 'break'
+        selected_rows=set(self.video_list.curselection())
+        if row not in selected_rows:
+            self.video_list.selection_clear(0,'end');self.video_list.selection_set(row)
+            self.video_selection_anchor=self.video_rows[row]
+        self.video_list.activate(row);self.video_list.focus_set();self.select_video_frame()
+        if self.busy:return 'break'
+        indices=tuple(self.video_rows[index] for index in self.video_list.curselection()
+                      if index<len(self.video_rows))
+        if self.video_is_overlay and self.selected_video_layers_loaded():
+            return self.layer_context_menu(event,identity_override=f'video:{self.video_rows[row]}',
+                                           video_indices=indices)
+        menu=tk.Menu(self.root,tearoff=False)
+        if len(indices)==1:
+            menu.add_command(label='Modifica frame selezionato',command=self.edit_selected_video_frame)
+        menu.add_command(label='Copia frame selezionati',command=self.copy_layers)
+        menu.add_command(label='Duplica frame selezionati',command=self.duplicate_video_frames)
+        menu.add_command(label='Apri frame selezionati come livelli',
+                         command=lambda:self.open_video_frames_as_layers(indices))
+        if len(indices)>1:
+            menu.add_command(label='Unisci i frame selezionati in una nuova scheda',
+                             command=lambda:self.open_video_frames_as_layers(indices,merge=True))
+        elif indices:
+            video_row=self.video_row_by_index.get(indices[0])
+            if video_row is not None and video_row>0:
+                menu.add_command(label='Unisci con il frame precedente in una nuova scheda',
+                    command=lambda:self.open_video_frames_as_layers(
+                        (self.video_rows[video_row-1],indices[0]),merge=True))
+            if video_row is not None and video_row+1<len(self.video_rows):
+                menu.add_command(label='Unisci con il frame successivo in una nuova scheda',
+                    command=lambda:self.open_video_frames_as_layers(
+                        (indices[0],self.video_rows[video_row+1]),merge=True))
+        if (self.video_is_overlay and self.selected_video_layers_loaded()) or (
+                not self.video_overlay.get() and len(indices)==1):
+            transform_menu=tk.Menu(menu,tearoff=False)
+            for label,operation in LAYER_TRANSFORM_COMMANDS:
+                transform_menu.add_command(label=label,
+                    command=lambda value=operation:self.transform_layers(value))
+            menu.add_cascade(label='Trasforma frame selezionati' if self.video_is_overlay else
+                             'Trasforma frame attivo',menu=transform_menu)
+        menu.add_separator()
+        menu.add_command(label='Attiva/disattiva frame selezionati',command=self.toggle_video_selected)
+        menu.add_command(label='Elimina frame selezionati',command=self.delete_video_selected)
+        menu.add_separator()
+        menu.add_checkbutton(label='Vista livelli: mostra insieme i frame attivi',
+                             variable=self.video_overlay,command=self.refresh_video_overlay)
+        if hasattr(self,'video_popup'):self.video_popup.destroy()
+        self.video_popup=menu
+        try:menu.tk_popup(event.x_root,event.y_root)
+        finally:menu.grab_release()
+        return 'break'
+
     def video_list_press(self,event):
         if event.x<=28:return self.video_visibility_click(event)
         if self.busy or not self.video_rows:return 'break'
@@ -3494,15 +4752,14 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
                     index=int(layer.identity.split(':')[1])
                     if target: self.video_enabled.add(index)
                     else: self.video_enabled.discard(index)
-                label=f"[{'●' if target else '○'}] {layer.name}"
+                label=Studio.layer_label(layer)
                 if labels is None and getattr(self,'_layer_list_labels',None) is not None: labels=list(self._layer_list_labels)
                 if labels is not None: labels[row]=label
             self.root.tk.call('lset',items._name,row,label);changed=True
             if kind=='video' and layer is not None:
                 layer_row=getattr(self,'layer_row_by_identity',{}).get(layer.identity)
                 if layer_row is not None:
-                    self.root.tk.call('lset',self.layer_list_items._name,layer_row,
-                                      f"[{'●' if target else '○'}] {layer.name}")
+                    self.root.tk.call('lset',self.layer_list_items._name,layer_row,Studio.layer_label(layer))
                     self._layer_list_labels=None
             if kind=='video' and self._video_list_enabled is not None:
                 if target:self._video_list_enabled.add(index)
@@ -3755,10 +5012,26 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         layers=[replace(layer) for layer in self.doc.layers if layer.visible];size=self.doc.size;document_id=id(self.doc)
         if not layers: self.status.set('Nessun livello visibile da controllare.');return
         def worker():
-            masks={}
-            for layer in layers:
+            masks={};total=len(layers);progress_callback=self.engine.progress_callback
+            for index,layer in enumerate(layers):
+                layer_label=f'{localization.tr("Livello")} {index+1}/{total} • {layer.name}'
+                overall=index*100/total
+                self.events.put(('progress',(layer_label,0,overall)))
                 image=Image.new('RGBA',size);image.alpha_composite(layer.pixels,dest=(layer.x,layer.y))
-                masks[layer.identity]=adjust_mask(self.engine.predict(image,'inspyrenet-onnx','Automatica'),*settings['mask'])
+                def report(percent,phase,_index=index,_label=layer_label):
+                    try:current=max(0.0,min(100.0,float(percent)))
+                    except (TypeError,ValueError):current=0.0
+                    overall=min(99.0,(_index+0.9*current/100)/total*100)
+                    self.events.put(('progress',(_label,current,overall)))
+                self.engine.progress_callback=report
+                try:raw_mask=self.engine.predict(image,'inspyrenet-onnx','Automatica')
+                finally:self.engine.progress_callback=progress_callback
+                overall=(index+0.95)/total*100
+                overall=min(99.0,overall)
+                self.events.put(('progress',(f'{layer_label} • {localization.tr("Maschera")}',95,overall)))
+                masks[layer.identity]=adjust_mask(raw_mask,*settings['mask'])
+                overall=min(99.0,(index+1)*100/total)
+                self.events.put(('progress',(layer_label,100,overall)))
             return ('layer_review',masks,settings,document_id)
         self.run_job(worker,'Selezione dei soggetti di tutti i livelli visibili…')
 
@@ -3767,13 +5040,27 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         if not indices: self.status.set('Nessun frame attivo da controllare.');return
         self.stash_video_frame();info=dict(self.video_info);self.video_stop.clear()
         def worker():
-            masks={}
-            for index in indices:
+            masks={};total=len(indices);progress_callback=self.engine.progress_callback
+            for position,index in enumerate(indices):
                 if self.video_stop.is_set(): return ('review_cancelled',)
-                self.events.put(('progress',f'Selezione soggetto: frame {index}…'))
-                with Image.open(Path(info['folder'])/f'frame_{index:08d}.png') as image:
-                    raw=self.engine.predict(image.convert('RGBA'),'inspyrenet-onnx','Automatica')
+                frame_label=f'Frame {position+1}/{total} • {index}'
+                overall=position*100/total
+                self.events.put(('progress',(frame_label,0,overall,'Frame')))
+                def report(percent,phase,_position=position,_label=frame_label):
+                    try:current=max(0.0,min(100.0,float(percent)))
+                    except (TypeError,ValueError):current=0.0
+                    overall=min(99.0,(_position+0.9*current/100)/total*100)
+                    self.events.put(('progress',(_label,current,overall,'Frame')))
+                self.engine.progress_callback=report
+                try:
+                    with Image.open(Path(info['folder'])/f'frame_{index:08d}.png') as image:
+                        raw=self.engine.predict(image.convert('RGBA'),'inspyrenet-onnx','Automatica')
+                finally:self.engine.progress_callback=progress_callback
+                overall=min(99.0,(position+0.95)/total*100)
+                self.events.put(('progress',(f'{frame_label} • {localization.tr("Maschera")}',95,overall,'Frame')))
                 masks[index]=adjust_mask(raw,*settings['mask'])
+                overall=min(99.0,(position+1)*100/total)
+                self.events.put(('progress',(frame_label,100,overall,'Frame')))
             return ('selection_review',masks,settings,start,end,every,info)
         self.run_job(worker,'Preparazione delle selezioni per il controllo…')
 
@@ -3838,6 +5125,8 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         self.automation_step_vars={item['id']:tk.BooleanVar(value=item.get('enabled',True)) for item in self.automation_workflow}
         self.automation_step_counts={item['id']:tk.StringVar(value=str(item.get('count',1))) for item in self.automation_workflow if item['action']=='delete'}
         self.automation_step_amounts={item['id']:tk.StringVar(value=str(item.get('amount',1.0))) for item in self.automation_workflow if item['action']=='feather'}
+        self.automation_feather_strengths={item['id']:tk.StringVar(value=str(item.get('intensity',100))) for item in self.automation_workflow if item['action']=='feather'}
+        self.automation_feather_sharpness={item['id']:tk.StringVar(value=str(item.get('sharpness',0))) for item in self.automation_workflow if item['action']=='feather'}
         cleanup=next((item for item in self.automation_workflow if item['action']=='repeat_cleanup'),None)
         if cleanup:
             self.automation_cleanup_count.set(str(cleanup.get('count',1)))
@@ -3876,8 +5165,14 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
                 ttk.Spinbox(line,from_=0,to=200,increment=.1,textvariable=self.automation_expand,width=6).pack(side='left',padx=(3,2))
                 ttk.Label(line,text='px').pack(side='left')
             elif action=='feather':
-                ttk.Spinbox(line,from_=0,to=100,increment=.1,textvariable=self.automation_step_amounts[step_id],width=6).pack(side='left',padx=(3,2))
-                ttk.Label(line,text='px').pack(side='left')
+                options=ttk.Frame(rows);options.pack(fill='x',padx=12)
+                ttk.Label(options,text='px').pack(side='left')
+                ttk.Spinbox(options,from_=0,to=100,increment=.1,textvariable=self.automation_step_amounts[step_id],width=6).pack(side='left',padx=4)
+                ttk.Label(options,text='Intensità (%)').pack(side='left')
+                ttk.Spinbox(options,from_=1,to=100,textvariable=self.automation_feather_strengths[step_id],width=5).pack(side='left',padx=4)
+                edge_row=ttk.Frame(rows);edge_row.pack(fill='x',padx=12)
+                ttk.Label(edge_row,text='Nettezza bordo (%)').pack(side='left')
+                ttk.Spinbox(edge_row,from_=0,to=100,textvariable=self.automation_feather_sharpness[step_id],width=5).pack(side='left',padx=4)
             can_move_up=index>1 and action!='recognize'
             can_move_down=index<len(self.automation_step_order)-1 and action!='recognize'
             ttk.Button(line,text='↑',width=2,command=lambda i=index:self.move_automation_step(i,-1),state='normal' if can_move_up else 'disabled').pack(side='left',padx=(4,1))
@@ -3921,7 +5216,10 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         self.automation_workflow.insert(insertion,item);self.automation_step_order.insert(insertion,identifier)
         self.automation_step_vars[identifier]=tk.BooleanVar(value=True)
         if action=='delete':self.automation_step_counts[identifier]=tk.StringVar(value='1')
-        if action=='feather':self.automation_step_amounts[identifier]=tk.StringVar(value='1.0')
+        if action=='feather':
+            self.automation_step_amounts[identifier]=tk.StringVar(value='1.0')
+            self.automation_feather_strengths[identifier]=tk.StringVar(value='100')
+            self.automation_feather_sharpness[identifier]=tk.StringVar(value='0')
         self.automation_add_step_key.set('');self.sync_legacy_automation_steps();self.refresh_automation_steps()
 
     def remove_automation_step(self,index):
@@ -3930,6 +5228,8 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         if step_id=='recognize':return
         self.automation_step_order.pop(index);self.automation_workflow=[item for item in self.automation_workflow if item['id']!=step_id]
         self.automation_step_vars.pop(step_id,None);self.automation_step_counts.pop(step_id,None);self.automation_step_amounts.pop(step_id,None)
+        self.automation_feather_strengths.pop(step_id,None)
+        self.automation_feather_sharpness.pop(step_id,None)
         self.sync_legacy_automation_steps();self.refresh_automation_steps()
 
     def move_automation_step(self,index,direction):
@@ -3956,6 +5256,12 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
                 amount=float(self.automation_step_amounts[item['id']].get().replace(',','.'))
                 if not math.isfinite(amount) or not 0<=amount<=100:raise ValueError('Sfumatura: da 0 a 100 pixel.')
                 current['amount']=amount
+                intensity=int(self.automation_feather_strengths[item['id']].get())
+                if not 1<=intensity<=100:raise ValueError('Intensità sfumatura da 1 a 100%.')
+                current['intensity']=intensity
+                sharpness=int(self.automation_feather_sharpness[item['id']].get())
+                if not 0<=sharpness<=100:raise ValueError('Nettezza bordo da 0 a 100%.')
+                current['sharpness']=sharpness
             elif item['action']=='repeat_cleanup':current.update(count=cleanup_count,amount=cleanup_expand,flatten=self.automation_cleanup_flatten.get())
             workflow.append(current)
         steps={key:any(item['action']==key and item['enabled'] for item in workflow) for key in STEP_KEYS}
@@ -4019,6 +5325,8 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
 
     def remove_background(self):
         if self.doc is None or self.busy: return
+        if self.doc.layer.lock_pixels or self.doc.layer.lock_alpha:
+            self.status.set(localization.tr('Il livello attivo è bloccato.'));return
         if self.ai_mask is None or self.ai_layer!=self.doc.layer.identity:
             self.status.set('Prima premi Riconosci soggetto sul livello attivo.');return
         mask=self.adjusted_ai();image=self.doc.render_layer();clean=self.clean.get()
@@ -4041,12 +5349,25 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
             if kind=='progress':
                 if isinstance(value,(tuple,list)) and value:
                     label=value[0];percent=value[1] if len(value)>1 else None
+                    if len(value)>2:
+                        item_caption=value[3] if len(value)>3 else 'Livello'
+                        self.update_dual_operation_progress(label,percent,value[2],item_caption)
+                        self.schedule_poll(16 if self.busy else 100);return
                 else:label=value;percent=None
                 self.update_operation_progress(label,percent)
                 self.status.set(str(label));self.schedule_poll(16 if self.busy else 100);return
             self.busy=False
-            self.phase_progress['value']=100 if kind!='error' else 0
-            self.progress_text.set('100%' if kind!='error' else 'ERR')
+            if self.commandbar_total_progress_visible:
+                self.phase_progress.stop();self.phase_progress.configure(mode='determinate')
+                self.phase_progress['value']=100 if kind!='error' else 0
+                caption=localization.tr(self.commandbar_progress_item_caption)
+                self.progress_text.set(f'{caption}: 100%' if kind!='error' else 'ERR')
+                if kind!='error':
+                    self.commandbar_total_progress['value']=100
+                    self.total_progress_text.set(f'{localization.tr("Totale")}: 100%')
+            else:
+                self.phase_progress['value']=100 if kind!='error' else 0
+                self.progress_text.set('100%' if kind!='error' else 'ERR')
             if self.progress_hide_after is not None:
                 try:self.root.after_cancel(self.progress_hide_after)
                 except tk.TclError:pass
@@ -4149,13 +5470,16 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
                 _,results,settings,document_id=value
                 if id(self.doc)==document_id:
                     maps=dict(self.selection_maps);owner=self.selection_owner
+                    skipped=[layer.name for layer in self.doc.layers
+                             if layer.identity in results and (layer.lock_pixels or layer.lock_alpha)]
                     self.doc.checkpoint()
                     for layer in self.doc.layers:
-                        if layer.identity in results: layer.pixels=results[layer.identity]
+                        if layer.identity in results and not (layer.lock_pixels or layer.lock_alpha):layer.pixels=results[layer.identity]
                     self.doc.changed()
                     if settings.get('crop_content'):
                         self.status.set(self.crop_automation_document(maps,owner))
                     self.refresh_layers();self.fit()
+                    if skipped:self.status.set(localization.tr(f'{len(skipped)} livelli bloccati esclusi dall’automazione.'))
                     if settings['export']: self.export()
             elif value[0]=='review_cancelled':
                 self.status.set('Preparazione selezioni interrotta; pixel invariati.')
@@ -4185,9 +5509,13 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
                     self.selection_owner=(id(self.doc),f'video:{self.video_current}');self.doc.selection=self.selection_maps.get(f'video:{self.video_current}')
                 self.video_document=None;self.video_is_overlay=True;self.ai_mask=self.ai_layer=None;self.preview_ai.set(False);self.auto_selection=False;self.crop_rect=None
                 self.layers_deselected=False;self.selected_layer_ids=set()
+                current_video_layer=None
                 for n,layer in enumerate(self.doc.layers):
                     if layer.identity==f'video:{self.video_current}':
-                        self.doc.active=n;self.selected_layer_ids={layer.identity};break
+                        self.doc.active=n;self.selected_layer_ids={layer.identity};current_video_layer=layer;break
+                if self.review_pending is None and current_video_layer is not None:
+                    self.selection_owner=(id(self.doc),current_video_layer.identity)
+                    self.doc.selection=self.selection_maps.get(current_video_layer.identity)
                 if self.only_selected.get():
                     self.selected_layer_ids={f'video:{self.video_rows[row]}' for row in self.video_list.curselection()};self.layers_deselected=not bool(self.selected_layer_ids)
                 for layer in self.doc.layers:
@@ -4195,6 +5523,8 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
                 self.refresh_layers();self.fit()
             elif value[0]=='video_export':
                 self.status.set(f'{len(value[2])} frame esportati in {value[1]}');messagebox.showinfo('Frame esportati',str(value[1]))
+            elif value[0]=='gif_export':
+                self.status.set(f'{value[2]} frame esportati in {value[1]}');messagebox.showinfo(localization.tr('GIF esportata'),str(value[1]))
             elif value[0]=='video_crop':
                 self.video_checkpoint();self.overlay_saved_key=(id(self.doc),self.doc.revision) if self.doc is not None else None
                 self.video_results.update(value[1]);self.video_processed.set(True);self.crop_rect=None
@@ -4232,6 +5562,9 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
             elif value[0]=='automation':
                 _,mask,selected,pixels,identity,count,deleted,export_result,crop_content=value
                 if self.doc.layer.identity==identity:
+                    if self.doc.layer.lock_pixels or self.doc.layer.lock_alpha:
+                        self.status.set(localization.tr('Il livello attivo è bloccato; automazione interrotta senza modificare i pixel.'))
+                        self.refresh_layers();self.render();return
                     maps=dict(self.selection_maps);owner=self.selection_owner
                     self.doc.checkpoint();self.doc.layer.pixels=pixels;self.doc.selection=selected;self.doc.changed()
                     if self.independent_selection.get():self.selection_maps[identity]=selected
@@ -4247,6 +5580,8 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
                     self.content_sampling_dialog(identity,sample_image,selection,target_image)
             elif value[0]=='content_fill':
                 if self.doc.layer.identity==value[2]:
+                    if self.doc.layer.lock_pixels or self.doc.layer.lock_alpha:
+                        self.status.set(localization.tr('Il livello attivo è bloccato.'));self.render();return
                     self.doc.checkpoint();self.doc.layer.pixels=value[1];self.doc.changed();self.preview_ai.set(False);self.refresh_layers();self.render()
                     self.status.set('Contenuto ricostruito nella selezione. Ctrl+Z annulla.')
             elif value[0]=='apply':
@@ -4283,8 +5618,9 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
             snapshot=Document.__new__(Document);snapshot.__dict__=dict(document.__dict__)
             snapshot.layers=[replace(layer) for layer in document.layers]
             snapshot.selection_maps=dict(document.selection_maps)
+            history_data=self.edit_history.export_data()
             def save():
-                save_session(snapshot,path,settings,state)
+                save_session(snapshot,path,settings,state,history_data)
                 return ('project_saved',Path(path),id(document),revision)
             self.run_job(save, 'Salvataggio progetto e sessione video…')
             return True
@@ -4293,19 +5629,56 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
     def export(self):
         if self.puppet_apply_guard('esportare i livelli'):return False
         if self.doc is None or self.busy:return False
-        mode=self.export_format.get();jpeg=mode=='JPEG su bianco'
-        path=filedialog.asksaveasfilename(title='Esporta i livelli visibili',defaultextension='.jpg' if jpeg else '.png',
-                initialfile=(self.path.stem if self.path else 'immagine')+'_modificata'+('.jpg' if jpeg else '.png'),
-                filetypes=[('JPEG','*.jpg')] if jpeg else [('PNG','*.png')])
+        mode=self.export_format.get()
+        if mode not in EXPORT_FORMATS:
+            messagebox.showerror(localization.tr('Esportazione'),localization.tr('Formato di esportazione non supportato.'),parent=self.root)
+            return False
+        animation=mode=='GIF' and self.video_info is not None
+        indices=sorted(self.video_enabled-self.video_deleted) if animation else []
+        if animation and not indices:
+            self.status.set(localization.tr('Nessun frame attivo da esportare.'));return False
+        if animation:self.stash_video_frame()
+        sources=self.video_sources(indices,prefer_results=True,positioned=True) if animation else []
+        layer_count=len(self.doc.layers)
+        visible_layers=sum(1 for layer in self.doc.layers if layer.visible)
+        warning=export_warning(mode,layers=layer_count,visible_layers=visible_layers,
+                               video_frames=len(indices) if animation else (len(self.video_rows) if self.video_info else 1),
+                               translate=localization.tr)
+        if warning and not messagebox.askyesno(localization.tr('Esportazione'),warning+'\n\n'+
+                localization.tr('Vuoi continuare?'),parent=self.root):return False
+        extension,format_name=EXPORT_FORMATS[mode]
+        title=localization.tr('Esporta la sequenza GIF attiva') if animation else localization.tr('Esporta immagine')
+        filetypes={'PNG trasparente':[('PNG','*.png')],
+                   'PNG su bianco':[('PNG','*.png')],
+                   'JPEG su bianco':[('JPEG','*.jpg *.jpeg')],
+                   'TIFF':[('TIFF','*.tif *.tiff')],
+                   'WebP':[('WebP','*.webp')],
+                   'GIF':[('GIF','*.gif')],
+                   'BMP':[('BMP','*.bmp')],
+                   'PDF':[('PDF','*.pdf')]}[mode]
+        path=filedialog.asksaveasfilename(title=title,defaultextension=extension,
+                initialfile=(self.path.stem if self.path else 'immagine')+'_modificata'+extension,
+                filetypes=filetypes)
         if not path:return False
+        if animation:
+            fps=max(.1,float(self.video_info.get('fps') or 10.0));duration=max(10,round(1000/fps))
+            def frames():
+                for position,(index,source,project) in enumerate(sources,1):
+                    self.events.put(('progress',f'GIF: frame {position}/{len(sources)}…'))
+                    if project is not None and Path(project).exists():
+                        yield Document.load(project)[0].composite()
+                    else:
+                        with Image.open(source) as image:yield image.convert('RGBA')
+            def task():
+                count=save_gif_animation(frames(),path,duration_ms=duration)
+                return ('gif_export',Path(path),count)
+            self.run_job(task,localization.tr('Esportazione GIF animata…'))
+            return True
         pixels=self.doc.composite()
         def task():
-            if mode!='PNG trasparente': pixels_out=Image.alpha_composite(Image.new('RGBA',pixels.size,'white'),pixels).convert('RGB')
-            else: pixels_out=pixels
-            if jpeg: pixels_out.save(path,format='JPEG',quality=98,subsampling=0)
-            else: pixels_out.save(path,format='PNG')
+            save_export(pixels,path,mode)
             return ('saved',Path(path))
-        self.run_job(task,'Esportazione dei pixel reali dei livelli visibili…')
+        self.run_job(task,localization.tr('Esportazione dei pixel reali dei livelli visibili…'))
         return True
 
     def fit(self): self.zoom=1.;self.recenter=True;self.render()
@@ -4322,6 +5695,12 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         if self.ai_preview_cache is not None and self.ai_preview_cache[0]==key: return self.ai_preview_cache[1]
         # Temporary cutout of the active layer; the document remains unchanged.
         candidate=compose(self.doc.render_layer(),self.adjusted_ai(),self.clean.get())[0]
+        if self.doc._has_advanced_layers():
+            snapshot=self.doc.snapshot_for_composition()
+            snapshot.layers[self.doc.active]=replace(self.doc.layer,pixels=candidate)
+            pixels=snapshot.composite()
+            self.ai_preview_cache=(key,pixels)
+            return pixels
         pixels=Image.new('RGBA',self.doc.size,(0,0,0,0))
         for layer in self.doc.layers:
             if not layer.visible: continue
@@ -4331,6 +5710,7 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         return pixels
 
     def composite_moving_layer(self,approximate=True):
+        if self.doc._has_advanced_layers():return self.doc.composite()
         selected=set(self.selected_layer_indices())
         visible=[(index,layer) for index,layer in enumerate(self.doc.layers) if layer.visible]
         first=next((position for position,(index,_) in enumerate(visible) if index in selected),None)
@@ -4368,6 +5748,11 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
 
     def composite_moving_layer_display(self,box,shown_size,scale):
         """Build a screen-resolution drag preview and reuse its fixed stack between motions."""
+        if self.doc._has_advanced_layers():
+            composite=self.doc.composite()
+            tile=composite.crop(box)
+            if tile.size!=shown_size:tile=tile.resize(shown_size,Image.Resampling.NEAREST)
+            return tile
         only_selected=self.only_selected.get()
         if only_selected:
             moving=[layer for layer in self.doc.layers if layer.identity in self.selected_layer_ids and layer.opacity]
@@ -4563,6 +5948,9 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         return source[box[1]:box[3],box[0]:box[2]]
 
     def composite_selected_region(self,layers,box):
+        if self.doc._has_advanced_layers():
+            snapshot=self.doc.snapshot_for_composition();snapshot.layers=list(layers)
+            return snapshot.composite_region(box)
         x0,y0,x1,y1=box
         result=Image.new('RGBA',(max(1,x1-x0),max(1,y1-y0)))
         for layer in layers:
@@ -4796,6 +6184,7 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
             self.ants_vector_items=[];self.ants_vector_mode=False;self.ants_vector_contours=()
 
     def render(self):
+        if hasattr(self,'wand_swatches'):self.refresh_wand_colors()
         if self.zoom_preview_timer is not None:
             if self.redraw_id:
                 self.root.after_cancel(self.redraw_id)
@@ -4859,11 +6248,23 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
                         key=self.isolated_preview_cache[0]
                 if self.isolated_preview_cache is None or self.isolated_preview_cache[0]!=key:
                     chosen=[self.doc.layers[index] for index in self.selected_layer_indices(include_active_fallback=False)]
-                    single=len(chosen)==1 and not previewing and self.adjustment_preview is None
+                    advanced_layers=self.doc._has_advanced_layers()
+                    single=(len(chosen)==1 and not previewing and self.adjustment_preview is None and
+                            not advanced_layers)
                     if single:
                         isolated=self.doc.display_pixels(chosen[0]);isolated_origin=(chosen[0].x,chosen[0].y)
                     elif viewport_composite:
                         isolated=self.composite_selected_region(chosen,composite_box);isolated_origin=composite_box[:2]
+                    elif advanced_layers:
+                        snapshot=self.doc.snapshot_for_composition();snapshot.layers=list(chosen)
+                        if self.adjustment_preview is not None or previewing:
+                            active_index=next((index for index,layer in enumerate(chosen)
+                                               if layer.identity==self.doc.layer.identity),None)
+                            if active_index is not None:
+                                candidate=(self.adjustment_preview if self.adjustment_preview is not None else
+                                    compose(self.doc.render_layer(),self.adjusted_ai(),self.clean.get())[0])
+                                snapshot.layers[active_index]=replace(chosen[active_index],pixels=candidate)
+                        isolated=snapshot.composite();isolated_origin=(0,0)
                     else:
                         isolated=Image.new('RGBA',self.doc.size);isolated_origin=(0,0)
                         for layer in chosen:
@@ -4898,15 +6299,23 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
             self.paint_dirty=None;self.paint_base_revision=None
             pixels=self.preview_pixels() if previewing else self.cached_document
             if self.adjustment_preview is not None:
-                pixels=Image.new('RGBA',self.doc.size,(0,0,0,0))
-                for layer in self.doc.layers:
-                    if layer.visible: pixels.alpha_composite(self.doc.display_pixels(layer,self.adjustment_preview if layer is self.doc.layer else layer.pixels),dest=(layer.x,layer.y))
+                if self.doc._has_advanced_layers():
+                    snapshot=self.doc.snapshot_for_composition()
+                    snapshot.layers[self.doc.active]=replace(self.doc.layer,pixels=self.adjustment_preview)
+                    pixels=snapshot.composite()
+                else:
+                    pixels=Image.new('RGBA',self.doc.size,(0,0,0,0))
+                    for layer in self.doc.layers:
+                        if layer.visible: pixels.alpha_composite(self.doc.display_pixels(layer,self.adjustment_preview if layer is self.doc.layer else layer.pixels),dest=(layer.x,layer.y))
         self.paint_dirty=None;self.paint_base_revision=None
         if self.free_transform_state is not None:
             transform_preview=self.free_transform_preview(box,shown_size)
             if transform_preview is not None:
                 pixels,pixels_origin=transform_preview[:2]
                 pixels_pre_scaled=len(transform_preview)>2 and transform_preview[2]
+        style_preview=self.layer_style_canvas_preview()
+        if style_preview is not None:
+            pixels=style_preview;pixels_origin=(0,0);pixels_pre_scaled=False
         resample=Image.Resampling.NEAREST if scale>=1 or self.paint_stroke is not None or self.zoom_preview_timer is not None or self.layer_preview_timer is not None or self.composition_preview_timer is not None or getattr(self,'move_preview_active',False) else Image.Resampling.LANCZOS
         color_overlay_key=None
         if self.zoom_preview_timer is None and self.free_transform_state is None:
@@ -5023,8 +6432,9 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
             self.canvas.create_rectangle(self.ox+start[0]*scale,self.oy+start[1]*scale,self.ox+end[0]*scale,self.oy+end[1]*scale,outline='#4da6ff',dash=(3,3),tags=('render_overlay','layer_marquee'))
         if self.zoom_preview_timer is not None:self.ants_boundary=None
         elif self.free_transform_state is None:
-            if self.ants_boundary is not None:self.place_selection_outline(self.ox+box[0]*scale,self.oy+box[1]*scale)
-            else:self.draw_selection_outline(box,shown_size)
+            if self.ants_boundary is not None or self.ants_vector_mode:
+                self.place_selection_outline(self.ox+box[0]*scale,self.oy+box[1]*scale)
+                self.canvas.tag_raise('selection_outline')
         else:
             self.cancel_selection_bitmap_jobs();self.canvas.delete('selection_outline');self.ants_vector_items=[]
         self.draw_free_transform()
@@ -5185,6 +6595,13 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         if not bounded or (0<=p[0]<self.doc.size[0] and 0<=p[1]<self.doc.size[1]): return p
 
     def select_tool(self):
+        if hasattr(self,'brush_line'):self.cancel_brush_line()
+        if getattr(self,'segment_drag',None):
+            self.segment_drag=None
+            self.canvas.delete('segment_trace')
+        if getattr(self,'gradient_drag',None):
+            self.gradient_drag=None
+            self.canvas.delete('fill_direction')
         selected_tool=self.tool.get()
         if selected_tool==LEGACY_LASSO_TOOL:
             self.tool.set(lasso_tool_for_scope(self.independent_selection.get()))
@@ -5202,23 +6619,32 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
                 self.sync_independent_selection()
         if self.puppet is not None and self.tool.get()!='Marionetta':
             self.close_puppet(redraw=False)
-        if self.tool.get()=='Trasforma': self.begin_free_transform();self.refresh_tool_button_states();return
-        if self.tool.get()=='Marionetta':self.begin_puppet();self.refresh_tool_button_states();return
+        active_option_group=None
+        for group,tools in self.tool_option_sections:group.pack_forget()
+        for group,tools in self.tool_option_sections:
+            if self.tool.get() in tools:
+                group.pack(fill='x',pady=5);active_option_group=group
+        advanced_tool=self.tool.get() in getattr(self,'advanced_tool_sections',{})
+        if advanced_tool:self.show_advanced_tool_options(self.tool.get())
+        if active_option_group is not None or advanced_tool:
+            if self.tool.get() in ('Pennello','Gomma') and getattr(self,'brush_options_tabs',None) is not None:
+                self.brush_options_tabs.select(0)
+            # Selecting a tool must reveal its controls, not just open the
+            # generic tool tab at whatever scroll position was left before.
+            self.open_context_options()
+        if self.tool.get()=='Trasforma': self.begin_free_transform();self.refresh_tool_button_states();self.refresh_context_options_button();return
+        if self.tool.get()=='Marionetta':self.begin_puppet();self.refresh_tool_button_states();self.refresh_context_options_button();return
         if self.free_transform_state is not None: self.cancel_free_transform(redraw=False)
         if self.tool.get()=='Liquify':
             self.tool_caption.set('Liquify')
-            self.begin_liquify();self.refresh_tool_button_states();return
+            self.begin_liquify();self.refresh_tool_button_states();self.refresh_context_options_button();return
         if not is_lasso_tool(self.tool.get()):self.lasso_key_space=False;self.lasso_angle_drag=None
         self.tool_caption.set(self.tool.get())
-        for group,tools in self.tool_option_sections: group.pack_forget()
-        for group,tools in self.tool_option_sections:
-            if self.tool.get() in tools: group.pack(fill='x',pady=5,before=self.properties_common)
-        if (is_lasso_tool(self.tool.get()) or self.tool.get() in ('Seleziona livelli con riquadro','Sposta selezione','Sposta pixel selezionati',COLOR_INTENSITY_TOOL)): self.select_panel('Selezione')
-        elif self.tool.get() in ('Ritaglia','Pennello','Gomma','Riempi','Timbro clone','Contagocce') or is_wand_tool(self.tool.get()): self.select_panel('Proprietà')
+        if self.tool.get() in ('Seleziona livelli con riquadro','Sposta selezione','Sposta pixel selezionati'): self.select_panel('Selezione')
         self.canvas.configure(cursor=('fleur' if self.tool.get() in ('Sposta selezione','Sposta pixel selezionati') else
                                       'crosshair' if self.tool.get()==COLOR_INTENSITY_TOOL else ''))
         if self.tool.get()=='Ritaglia' and self.doc is not None and self.crop_rect is None: self.crop_rect=(0,0,*self.doc.size)
-        self.render();self.refresh_tool_button_states()
+        self.render();self.refresh_tool_button_states();self.refresh_context_options_button()
 
     def chrome_menu(self,event,name):
         menu=tk.Menu(self.root,tearoff=False,bg='#333333',fg='#eeeeee',activebackground='#555555')
@@ -5259,18 +6685,22 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
             self.panel_dock_frame.place(in_=self.workspace,x=geometry.get('x',20),y=geometry.get('y',20),
                 width=geometry.get('width',max(300,self.panel_dock_frame.winfo_reqwidth())),
                 height=geometry.get('height',max(260,self.panel_dock_frame.winfo_reqheight())) )
+            self.place_panel_group_resize_grips()
         elif str(self.panel_dock_frame) not in self.workspace.panes():
             position=0 if self.panel_group_side=='left' else 'end'
             self.workspace.insert(position,self.panel_dock_frame,weight=0)
             self.reposition_panel_side_slots()
+        self.reposition_context_rail()
         self.panel_group_visibility.set(True)
         if save: self.save_chrome_layout()
 
     def hide_panel_group(self,save=True):
         if self.panel_group_floating:
             self.panel_dock_frame.place_forget()
+            self.hide_panel_group_resize_grips()
         elif str(self.panel_dock_frame) in self.workspace.panes():
             self.workspace.forget(self.panel_dock_frame)
+        self.reposition_context_rail()
         self.panel_group_visibility.set(False)
         if save:self.save_chrome_layout()
 
@@ -5298,6 +6728,8 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
             self.show_panel_group(save=False);self.status.set('Impossibile staccare il dock: '+str(error));return
         self.panel_group_floating=True;self.panel_group_visibility.set(True)
         self.panel_group_dock_button.configure(text='↙')
+        self.place_panel_group_resize_grips()
+        self.reposition_context_rail()
         if save:self.save_chrome_layout()
 
     def dock_panel_group(self,side=None,save=True):
@@ -5306,6 +6738,7 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         if self.panel_group_floating:
             try:frame.place_forget()
             except tk.TclError as error:self.status.set('Impossibile riagganciare il dock: '+str(error));return False
+            self.hide_panel_group_resize_grips()
             self.panel_group_floating=False
         if str(frame) in self.workspace.panes():self.workspace.forget(frame)
         position=0 if side=='left' else 'end'
@@ -5313,6 +6746,7 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         self.panel_group_side=side;self.panel_group_visibility.set(True)
         self.panel_group_dock_button.configure(text='↗')
         self.reposition_panel_side_slots()
+        self.reposition_context_rail()
         if save:self.save_chrome_layout()
         return True
 
@@ -5337,6 +6771,69 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
                 index=len(panes) if side=='destra' else 0
             if index>=len(panes):workspace.add(slot,weight=0)
             else:workspace.insert(index,slot,weight=0)
+        self.reposition_context_rail()
+
+    def place_panel_group_resize_grips(self):
+        frame=self.panel_dock_frame
+        placements={
+            'n':dict(relx=0,rely=0,relwidth=1,height=6),
+            's':dict(relx=0,rely=1,relwidth=1,height=6,y=-6),
+            'e':dict(relx=1,rely=0,relheight=1,width=6,x=-6),
+            'w':dict(relx=0,rely=0,relheight=1,width=6),
+            'nw':dict(relx=0,rely=0,width=14,height=14),
+            'ne':dict(relx=1,rely=0,width=14,height=14,x=-14),
+            'sw':dict(relx=0,rely=1,width=14,height=14,y=-14),
+            'se':dict(relx=1,rely=1,width=14,height=14,x=-14,y=-14),
+        }
+        for edge,grip in self.panel_group_resize_edges.items():
+            try:grip.place(**placements[edge]);grip.lift()
+            except (KeyError,tk.TclError):pass
+
+    def hide_panel_group_resize_grips(self):
+        for grip in self.panel_group_resize_edges.values():
+            try:grip.place_forget()
+            except tk.TclError:pass
+
+    def panel_group_resize_start(self,event,edge):
+        if not self.panel_group_floating:return
+        frame=self.panel_dock_frame
+        self.panel_group_resize_state={'start':(event.x_root,event.y_root),
+            'position':(frame.winfo_rootx(),frame.winfo_rooty()),
+            'size':(max(320,frame.winfo_width()),max(240,frame.winfo_height())),
+            'edge':edge,'grip':event.widget}
+        try:self.root.grab_set()
+        except tk.TclError:pass
+        return 'break'
+
+    def panel_group_resize_motion(self,event):
+        state=self.panel_group_resize_state
+        if state is None:return
+        start_x,start_y=state['start'];x,y=state['position'];width,height=state['size']
+        geometry=self.resized_panel_geometry(width,height,event.x_root-start_x,event.y_root-start_y,
+            x,y,self.root.winfo_screenwidth(),self.root.winfo_screenheight(),state['edge'])
+        import re
+        match=re.fullmatch(r'(\d+)x(\d+)\+(-?\d+)\+(-?\d+)',geometry)
+        if match is None:return 'break'
+        width,height,x,y=map(int,match.groups())
+        workspace_x=workspace_y=0
+        try:workspace_x=self.workspace.winfo_rootx();workspace_y=self.workspace.winfo_rooty()
+        except tk.TclError:pass
+        relative={'x':x-workspace_x,'y':y-workspace_y,'width':width,'height':height}
+        try:self.panel_dock_frame.place_configure(in_=self.workspace,**relative)
+        except tk.TclError:return 'break'
+        self.panel_group_geometry=relative
+        return 'break'
+
+    def panel_group_resize_release(self,_event):
+        state=self.panel_group_resize_state
+        if state is None:return
+        self.panel_group_resize_state=None
+        try:
+            grabbed=self.root.grab_current()
+            if grabbed is not None and str(grabbed)==str(self.root):self.root.grab_release()
+        except tk.TclError:pass
+        self.save_chrome_layout()
+        return 'break'
 
     def panel_group_drag_start_if_handle(self,event):
         if event.widget is not self.panel_group_handle:return
@@ -5371,6 +6868,70 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         x=left if target=='gruppo_sinistra' else left+width-pane_width
         return f'{pane_width}x{height}+{x}+{top}'
 
+    @staticmethod
+    def paned_sash_index_at(widget,orientation,x,y,tolerance=12):
+        """Return the closest sash within an easy-to-grab hit area."""
+        try:
+            count=max(0,len(widget.panes())-1)
+            coordinate=x if orientation=='horizontal' else y
+            distances=[(abs(coordinate-widget.sashpos(index)),index)
+                       for index in range(count)]
+        except (AttributeError,tk.TclError,TypeError,ValueError):
+            return None
+        if not distances:return None
+        distance,index=min(distances)
+        return index if distance<=tolerance else None
+
+    def bind_paned_sash_resize(self,widget,orientation):
+        cursor='sb_h_double_arrow' if orientation=='horizontal' else 'sb_v_double_arrow'
+        widget.bind('<Motion>',lambda event,w=widget,o=orientation,c=cursor:
+                    self.paned_sash_hover(event,w,o,c),add='+')
+        widget.bind('<Leave>',lambda _event,w=widget:self.paned_sash_leave(w),add='+')
+        widget.bind('<ButtonPress-1>',lambda event,w=widget,o=orientation,c=cursor:
+                    self.paned_sash_press(event,w,o,c),add='+')
+        if not getattr(self,'_paned_sash_global_bindings',False):
+            self.root.bind_all('<B1-Motion>',self.paned_sash_drag_motion,add='+')
+            self.root.bind_all('<ButtonRelease-1>',self.paned_sash_drag_release,add='+')
+            self._paned_sash_global_bindings=True
+
+    def paned_sash_hover(self,event,widget,orientation,cursor):
+        if self.paned_sash_drag is not None:return
+        index=self.paned_sash_index_at(widget,orientation,event.x,event.y)
+        try:widget.configure(cursor=cursor if index is not None else '')
+        except tk.TclError:pass
+
+    def paned_sash_leave(self,widget):
+        if self.paned_sash_drag is not None and self.paned_sash_drag.get('widget') is widget:return
+        try:widget.configure(cursor='')
+        except tk.TclError:pass
+
+    def paned_sash_press(self,event,widget,orientation,cursor):
+        index=self.paned_sash_index_at(widget,orientation,event.x,event.y)
+        if index is None:return
+        self.paned_sash_drag={'widget':widget,'orientation':orientation,'index':index}
+        try:widget.configure(cursor=cursor)
+        except tk.TclError:pass
+        return 'break'
+
+    def paned_sash_drag_motion(self,event):
+        state=self.paned_sash_drag
+        if state is None:return
+        widget=state['widget'];orientation=state['orientation']
+        try:
+            coordinate=(event.x_root-widget.winfo_rootx() if orientation=='horizontal'
+                        else event.y_root-widget.winfo_rooty())
+            widget.sashpos(state['index'],max(1,coordinate))
+        except (tk.TclError,AttributeError,TypeError,ValueError):pass
+        return 'break'
+
+    def paned_sash_drag_release(self,_event):
+        state=self.paned_sash_drag
+        if state is None:return
+        self.paned_sash_drag=None
+        try:state['widget'].configure(cursor='')
+        except (tk.TclError,AttributeError):pass
+        return 'break'
+
     def panel_group_drag_motion(self,event):
         state=self.panel_group_drag_state
         if state is None:return
@@ -5380,7 +6941,9 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         if state['target'] is None:
             x=max(0,event.x_root-state['offset'][0]-self.workspace.winfo_rootx())
             y=max(0,event.y_root-state['offset'][1]-self.workspace.winfo_rooty())
-            width,height=state['size'];geometry={'x':x,'y':y,'width':width,'height':height}
+            width,height=state['size']
+            geometry=(f'{width}x{height}+'
+                      f'{self.workspace.winfo_rootx()+x}+{self.workspace.winfo_rooty()+y}')
         else:geometry=self.panel_group_preview_geometry(state['target'])
         self.show_chrome_drag_preview('Dock pannelli',state['target'],geometry)
         return 'break'
@@ -5799,7 +7362,8 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
     def snap_layer_move_delta(self,dx,dy):
         """Snap a proposed layer drag to document edges, center, guides, or ruler ticks."""
         if not self.ruler_snap.get() or self.doc is None:return dx,dy,None,None
-        indices=self.selected_layer_indices()
+        indices=[index for index in self.selected_layer_indices()
+                 if not self.doc.layers[index].lock_position]
         if not indices:return dx,dy,None,None
         active=self.doc.active if self.doc.active in indices else indices[-1]
         anchor=self.doc.layers[active]
@@ -5877,7 +7441,10 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         self.draw_ruler_snap_feedback(target_x,target_y)
         indices=self.selected_layer_indices() if self.doc is not None else []
         if dx or dy:
-            for index in indices:self.doc.layers[index].x+=dx;self.doc.layers[index].y+=dy
+            for index in indices:
+                layer=self.doc.layers[index]
+                if layer.lock_position:continue
+                layer.x+=dx;layer.y+=dy
             self.doc.changed();self.cached_revision=None;self.isolated_preview_cache=None
             self.schedule_ruler_redraw()
         self.ruler_snap_latches={'vertical':None,'horizontal':None}
@@ -5892,8 +7459,32 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         self.commandbar_progress_visible=visible
         self.commandbar_compact=None;self.layout_command_bar()
 
+    def set_commandbar_total_progress_visible(self,visible):
+        visible=bool(visible)
+        if visible==self.commandbar_total_progress_visible:return
+        self.commandbar_total_progress_visible=visible
+        if visible:
+            self.commandbar_progress_label.configure(width=0)
+            self.commandbar_total_progress_label.configure(width=0)
+            self.commandbar_progress_frame.grid_rowconfigure(1,weight=1)
+            self.commandbar_total_progress_label.grid()
+            self.commandbar_total_progress.grid()
+            self.commandbar_progress_frame.configure(height=36)
+        else:
+            self.phase_progress.stop();self.phase_progress.configure(mode='determinate')
+            self.commandbar_progress_item_caption='Livello'
+            self.commandbar_progress_label.configure(width=4)
+            self.commandbar_total_progress_label.configure(width=4)
+            self.commandbar_progress_frame.grid_rowconfigure(1,weight=0)
+            self.commandbar_total_progress_label.grid_remove()
+            self.commandbar_total_progress.grid_remove()
+            self.commandbar_progress_frame.configure(height=24)
+        if self.commandbar_progress_visible:
+            self.commandbar_compact=None;self.layout_command_bar()
+
     def hide_commandbar_progress(self):
         self.progress_hide_after=None
+        self.set_commandbar_total_progress_visible(False)
         self.set_commandbar_progress_visible(False)
 
     def place_commandbar_progress_between_actions(self):
@@ -5910,11 +7501,15 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
             width=right-left
             if width<42:
                 frame.place_forget();return
-            self.commandbar_progress_label.configure(width=4 if width>=82 else 3)
+            self.commandbar_progress_label.configure(width=(0 if self.commandbar_total_progress_visible else 4 if width>=82 else 3))
             reserved=self.commandbar_progress_label.winfo_reqwidth()+10
             self.phase_progress.configure(length=max(22,width-reserved))
-            frame.place(x=left,y=max(1,(self.command_bar.winfo_height()-26)//2),
-                        width=width,height=26)
+            self.commandbar_total_progress.configure(length=max(22,width-reserved))
+            progress_height=36 if self.commandbar_total_progress_visible else 24
+            progress_y=max(1,(self.command_bar.winfo_height()-progress_height)//2-
+                           (12 if self.commandbar_total_progress_visible else 0))
+            frame.place(x=left,y=progress_y,
+                        width=width,height=progress_height)
         except (KeyError,AttributeError,tk.TclError):
             try:frame.place_forget()
             except tk.TclError:pass
@@ -5926,8 +7521,10 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         vertical=location in ('sinistra','destra','dock_sinistra','dock_destra')
         docked_compact=(location.startswith(('tab_','dock_')) and
                         'Barra comandi' not in getattr(self,'chrome_floating',{}))
+        resize_size=getattr(self,'chrome_resize_sizes',{}).get('Barra comandi',{})
         try:
-            width=280 if vertical else max(1,self.command_bar.winfo_width())
+            width=(max(180,int(resize_size.get('width',280))) if vertical else
+                   max(1,self.command_bar.winfo_width()))
             compact=vertical or docked_compact or width<760
         except tk.TclError:return
         if compact==self.commandbar_compact:
@@ -5974,15 +7571,22 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
                 y+=row_height+3
             if self.commandbar_progress_visible:
                 progress_width=min(270,max(150,available))
-                self.commandbar_progress_frame.place(x=4,y=y,width=progress_width,height=28)
-                y+=31
+                progress_height=36 if self.commandbar_total_progress_visible else 24
+                self.commandbar_progress_frame.place(x=4,y=y,width=progress_width,height=progress_height)
+                y+=progress_height+3
             self.command_bar.pack_propagate(False)
-            self.command_bar.configure(height=y+1,width=280 if vertical else self.command_bar.cget('width'))
+            target_height=max(32,int(resize_size.get('height',y+1)))
+            self.command_bar.configure(height=target_height,
+                width=width if vertical else self.command_bar.cget('width'))
         else:
             self.command_bar.configure(padx=10,pady=6)
             for text in self.commandbar_short_labels:
                 self.commandbar_buttons[text].configure(text=text)
-            self.command_bar.pack_propagate(True)
+            custom_height=resize_size.get('height')
+            if custom_height is None:self.command_bar.pack_propagate(True)
+            else:
+                self.command_bar.pack_propagate(False)
+                self.command_bar.configure(height=max(32,int(custom_height)))
             for widget,side,options in self.commandbar_pack_specs:
                 if widget is self.ai_preview_indicator and not self.ai_preview_indicator_visible:continue
                 if widget is self.commandbar_progress_frame:continue
@@ -5994,6 +7598,117 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
             side=location.removeprefix('dock_')
             try:self.root.after_idle(lambda:self.size_panel_dock_slot(side,self.command_bar))
             except tk.TclError:pass
+
+    def chrome_resize_edges(self,name):
+        if name in self.chrome_floating:return ('n','s','e','w')
+        location=self.chrome_docks.get(name,'')
+        if location.startswith('tab_'):return ()
+        side=location.removeprefix('dock_')
+        if side=='alto':return ('s',)
+        if side=='basso':return ('n',)
+        if side=='sinistra':return ('e',)
+        if side=='destra':return ('w',)
+        return ()
+
+    def position_chrome_resize_grips(self,name):
+        grips=getattr(self,'chrome_resize_grips',{}).get(name,{})
+        if not grips:return
+        placements={
+            'n':dict(relx=0,rely=0,relwidth=1,height=6),
+            's':dict(relx=0,rely=1,relwidth=1,height=6,y=-6),
+            'e':dict(relx=1,rely=0,relheight=1,width=6,x=-6),
+            'w':dict(relx=0,rely=0,relheight=1,width=6),
+        }
+        active=set(self.chrome_resize_edges(name))
+        for edge,grip in grips.items():
+            try:
+                if edge in active:grip.place(**placements[edge]);grip.lift()
+                else:grip.place_forget()
+            except (KeyError,tk.TclError):pass
+
+    def chrome_resize_start(self,event,name,edge):
+        frame=self.chrome_frames.get(name)
+        if frame is None:return 'break'
+        floating=name in self.chrome_floating
+        try:
+            if floating:
+                import re
+                match=re.fullmatch(r'(\d+)x(\d+)\+(-?\d+)\+(-?\d+)',
+                                   str(self.root.tk.call('wm','geometry',frame._w)))
+                if match is None:return 'break'
+                width,height,x,y=map(int,match.groups())
+            else:
+                width=max(1,frame.winfo_width());height=max(1,frame.winfo_height())
+                x=frame.winfo_rootx();y=frame.winfo_rooty()
+        except (tk.TclError,TypeError,ValueError):return 'break'
+        self.chrome_resize_state={'name':name,'edge':edge,'floating':floating,
+            'location':self.chrome_docks.get(name,''),'start':(event.x_root,event.y_root),
+            'geometry':(x,y,width,height)}
+        try:self.root.grab_set()
+        except tk.TclError:pass
+        return 'break'
+
+    def apply_chrome_resize_size(self,name):
+        if name in self.chrome_floating:return
+        location=self.chrome_docks.get(name,'')
+        if location.startswith('tab_'):return
+        sizes=getattr(self,'chrome_resize_sizes',{}).get(name,{})
+        frame=self.chrome_frames[name]
+        horizontal=chrome_is_horizontal(location)
+        dimension='height' if horizontal else 'width'
+        if name=='Barra comandi':
+            if dimension in sizes:
+                frame.pack_propagate(False);frame.configure(**{dimension:int(sizes[dimension])})
+            self.layout_command_bar()
+        else:
+            if dimension in sizes:
+                frame.pack_propagate(False);frame.configure(**{dimension:int(sizes[dimension])})
+            else:frame.pack_propagate(True)
+        if location.startswith('dock_'):
+            self.size_panel_dock_slot(location.removeprefix('dock_'),frame)
+        self.position_chrome_resize_grips(name)
+
+    def chrome_resize_motion(self,event):
+        state=self.chrome_resize_state
+        if state is None:return
+        name=state['name'];edge=state['edge'];floating=state['floating']
+        start_x,start_y=state['start'];x,y,width,height=state['geometry']
+        dx=event.x_root-start_x;dy=event.y_root-start_y
+        if 'e' in edge:width+=dx
+        elif 'w' in edge:width-=dx;x+=dx
+        if 's' in edge:height+=dy
+        elif 'n' in edge:height-=dy;y+=dy
+        min_width=180 if name=='Barra comandi' else 88
+        min_height=32 if name=='Barra comandi' else 70
+        max_width=max(min_width,self.root.winfo_screenwidth())
+        max_height=max(min_height,self.root.winfo_screenheight())
+        old_right=state['geometry'][0]+state['geometry'][2]
+        old_bottom=state['geometry'][1]+state['geometry'][3]
+        width=max(min_width,min(max_width,width));height=max(min_height,min(max_height,height))
+        if 'w' in edge:x=old_right-width
+        if 'n' in edge:y=old_bottom-height
+        if floating:
+            x=max(0,min(self.root.winfo_screenwidth()-width,x))
+            y=max(0,min(self.root.winfo_screenheight()-height,y))
+            geometry=f'{width}x{height}+{x}+{y}'
+            try:self.root.tk.call('wm','geometry',self.chrome_frames[name]._w,geometry)
+            except tk.TclError:return 'break'
+            self.chrome_window_geometry[name]=geometry
+        else:
+            dimension='height' if edge in ('n','s') else 'width'
+            self.chrome_resize_sizes.setdefault(name,{})[dimension]=height if dimension=='height' else width
+            self.apply_chrome_resize_size(name)
+        return 'break'
+
+    def chrome_resize_release(self,_event):
+        if self.chrome_resize_state is None:return
+        self.chrome_resize_state=None
+        try:
+            grabbed=self.root.grab_current()
+            if grabbed is not None and str(grabbed)==str(self.root):self.root.grab_release()
+        except tk.TclError:pass
+        self.save_chrome_layout()
+        return 'break'
 
     def chrome_drag_start(self,event,name):
         frame=self.chrome_frames[name]
@@ -6141,7 +7856,8 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         py=max(0,min(self.root.winfo_screenheight()-height,y-oy))
         return f'{width}x{height}+{px}+{py}'
 
-    def show_chrome_drag_preview(self,name,target,geometry):
+    @staticmethod
+    def chrome_drag_preview_label(name,target):
         labels={'alto':'AGGANCIA · ALTO','basso':'AGGANCIA · BASSO',
                 'sinistra':'AGGANCIA · SINISTRA','destra':'AGGANCIA · DESTRA',
                 'dock_alto':'DOCK PANNELLI · SOPRA','dock_basso':'DOCK PANNELLI · SOTTO',
@@ -6150,12 +7866,16 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
                 'tab_tools':'AGGIUNGI COME SCHEDA · PANNELLI',
                 'gruppo_sinistra':'DOCK INTERO · SINISTRA','gruppo_destra':'DOCK INTERO · DESTRA',
                 'pannello_items':'INSERISCI · VIDEO / LIVELLI','pannello_tools':'INSERISCI · PANNELLI STRUMENTI',
+                'pannello_context':'AGGANCIA · OPZIONI CONTESTUALI',
                 None:f'FINESTRA · {name}'}
+        return labels.get(target,f'DOCK · {name.upper()}')
+
+    def show_chrome_drag_preview(self,name,target,geometry):
         preview=self.chrome_drag_preview
         try:
             if preview is None or not preview.winfo_exists():
                 preview=tk.Toplevel(self.root);preview.overrideredirect(True)
-                preview.attributes('-topmost',True);preview.attributes('-alpha',0.48)
+                preview.attributes('-topmost',True);preview.attributes('-alpha',0.76)
                 self.chrome_drag_preview=preview
                 frame=tk.Frame(preview,bg='#17232c',highlightthickness=3,
                                highlightbackground='#20d9f2',highlightcolor='#20d9f2')
@@ -6163,8 +7883,10 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
                 label=tk.Label(frame,text='',bg='#17232c',fg='#f4f8ff',
                                font=('Segoe UI',10,'bold'),justify='center')
                 label.pack(expand=True,padx=10,pady=8)
-            else:label=preview.winfo_children()[0].winfo_children()[0]
-            label.configure(text=labels[target])
+            else:
+                preview.attributes('-alpha',0.76)
+                label=preview.winfo_children()[0].winfo_children()[0]
+            label.configure(text=self.chrome_drag_preview_label(name,target))
             preview.geometry(geometry);preview.deiconify();preview.lift()
         except tk.TclError:
             self.hide_chrome_drag_preview()
@@ -6187,6 +7909,7 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         self.forget_chrome_widget(frame)
         try:
             self.root.tk.call('wm','manage',frame._w)
+            self.root.tk.call('wm','overrideredirect',frame._w,1)
             localization.set_window_title(frame,name)
             geometry=normalize_window_geometry(geometry,self.root.winfo_screenwidth(),self.root.winfo_screenheight())
             self.root.tk.call('wm','geometry',frame._w,geometry)
@@ -6199,6 +7922,7 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
             self.pack_chrome(name,self.chrome_docks[name])
             self.status.set(f'Impossibile staccare {name}: {error}');return
         self.chrome_floating[name]=True
+        self.position_chrome_resize_grips(name)
         if save:self.save_chrome_layout()
 
     @staticmethod
@@ -6302,9 +8026,18 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
                 self.root.tk.call('wm','withdraw',frame._w);self.root.tk.call('wm','forget',frame._w)
                 self.chrome_window_geometry[name]=normalize_window_geometry(
                     geometry,self.root.winfo_screenwidth(),self.root.winfo_screenheight())
+                import re
+                match=re.match(r'(\d+)x(\d+)',str(geometry))
+                if match:
+                    width,height=map(int,match.groups())
+                    dimension='height' if chrome_is_horizontal(location) else 'width'
+                    self.chrome_resize_sizes.setdefault(name,{})[dimension]=(
+                        height if dimension=='height' else width)
             except (tk.TclError,AttributeError):pass
             self.chrome_floating.pop(name,None)
         self.pack_chrome(name,location);self.chrome_docks[name]=location
+        self.apply_chrome_resize_size(name)
+        self.position_chrome_resize_grips(name)
         if name=='Barra comandi':
             try:self.root.after_idle(self.layout_command_bar)
             except tk.TclError:pass
@@ -6312,12 +8045,16 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         return True
 
     def size_panel_dock_slot(self,side,frame):
-        width=max(1,frame.winfo_reqwidth());height=max(1,frame.winfo_reqheight())
+        chrome_name=next((name for name,item in getattr(self,'chrome_frames',{}).items()
+                          if item is frame),None)
+        sizes=getattr(self,'chrome_resize_sizes',{}).get(chrome_name,{})
+        width=max(1,int(sizes.get('width',frame.winfo_reqwidth())))
+        height=max(1,int(sizes.get('height',frame.winfo_reqheight())))
         if side in ('sinistra','destra'):
             slot=self.panel_dock_slots[side]
             slot.configure(width=width,height=1)
             self.workspace.update_idletasks()
-            try:self.workspace.paneconfigure(slot,minsize=min(width,96),weight=0,sticky='ns')
+            try:self.workspace.pane(slot,weight=0)
             except tk.TclError:pass
             return
         self.panel_dock_layout.update_idletasks()
@@ -6366,8 +8103,9 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
             index=len(panes) if side=='destra' else 0
         if index>=len(panes):workspace.add(slot,weight=0)
         else:workspace.insert(index,slot,weight=0)
-        try:workspace.paneconfigure(slot,weight=0,sticky='ns')
+        try:workspace.pane(slot,weight=0)
         except tk.TclError:pass
+        self.reposition_context_rail()
         return slot
 
     def chrome_layout_snapshot(self):
@@ -6386,6 +8124,7 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
                 elif chrome is not None:entries.append('chrome:'+chrome)
             tab_order[group]=entries
         return {'docks':dict(self.chrome_docks),'floating':floating,
+                'resize_sizes':{name:dict(values) for name,values in self.chrome_resize_sizes.items()},
                 'hidden':[name for name,var in self.chrome_visibility.items() if not var.get()],
                 'panel_group_side':self.panel_group_side,
                 'panel_group_floating':bool(self.panel_group_floating),
@@ -6419,6 +8158,21 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         if not isinstance(docks,dict):docks={}
         if not isinstance(floating,dict):floating={}
         if not isinstance(hidden,(list,tuple,set)):hidden=[]
+        raw_sizes=layout.get('resize_sizes',{})
+        if not isinstance(raw_sizes,dict):raw_sizes={}
+        resize_sizes={}
+        for name in self.chrome_frames:
+            raw=raw_sizes.get(name,{})
+            if not isinstance(raw,dict):continue
+            safe={}
+            for key,minimum,maximum in (
+                    ('width',88,self.root.winfo_screenwidth()),
+                    ('height',32,self.root.winfo_screenheight())):
+                try:value=int(raw.get(key,0))
+                except (TypeError,ValueError):continue
+                if value>=minimum:safe[key]=min(maximum,value)
+            if safe:resize_sizes[name]=safe
+        self.chrome_resize_sizes=resize_sizes
         defaults={'Barra comandi':'alto','Strumenti':'sinistra'}
         self.restoring_chrome_layout=True
         try:
@@ -6445,6 +8199,9 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
                 if name in hidden:self.hide_chrome(name,save=False)
                 else:self.show_chrome(name,save=False)
             self.restore_mixed_tab_order(layout.get('tab_order',{}))
+            for name in self.chrome_frames:
+                self.apply_chrome_resize_size(name)
+                self.position_chrome_resize_grips(name)
         finally:self.restoring_chrome_layout=False
         self.show_rulers.set(bool(layout.get('rulers',False)))
         self.ruler_snap.set(bool(layout.get('ruler_snap',False)))
@@ -6479,7 +8236,7 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
                 if widget is None or str(widget) not in owner.tabs():continue
                 owner.insert(position,widget);position+=1
 
-    def panel_drag_start(self,event,owner=None,name=None):
+    def panel_drag_start(self,event,owner=None,name=None,from_icon=False):
         if name is None and owner is not None:
             try:
                 index=owner.index(f'@{event.x},{event.y}');path=owner.tabs()[index]
@@ -6497,26 +8254,80 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
                     except tk.TclError:pass
                     return
         if name is None:return
-        self.begin_panel_drag(event,name,owner)
+        self.begin_panel_drag(event,name,owner,from_icon=from_icon)
 
-    def begin_panel_drag(self,event,name,owner=None):
-        frame=self.panel_tabs[name];floating=name in self.panel_floating
-        if floating:
+    def begin_panel_drag(self,event,name,owner=None,from_icon=False):
+        frame=self.panel_tabs[name];floating=(name in self.panel_floating or name in self.panel_popovers)
+        if name in self.panel_collapsed:
+            offset=(event.x_root-frame.winfo_rootx(),event.y_root-frame.winfo_rooty())
+            size=(48,48)
+        elif from_icon and name in CONTEXT_PANEL_NAMES:
+            if floating:
+                size=(max(320,frame.winfo_width()),max(240,frame.winfo_height()))
+            else:
+                import re
+                geometry=self.context_palette_default_geometry(name)
+                match=re.fullmatch(r'(\d+)x(\d+)\+(-?\d+)\+(-?\d+)',geometry)
+                if match is None:return
+                width,height,_,_=map(int,match.groups());size=(width,height)
+            # Keep the drag preview beside the pointer; the old anchor offset
+            # placed it a whole panel-width away from the dragged square.
+            offset=(14,14)
+        elif floating:
             offset=(event.x_root-frame.winfo_rootx(),event.y_root-frame.winfo_rooty())
             size=(max(320,frame.winfo_width()),max(240,frame.winfo_height()))
-        else:offset=(200,24);size=(420,520)
+        else:
+            offset=(200,24)
+            geometry=self.panel_geometry.get(name)
+            try:
+                import re
+                match=re.match(r'(\d+)x(\d+)',str(geometry or ''))
+                size=tuple(map(int,match.groups())) if match else (420,520)
+            except (TypeError,ValueError):size=(420,520)
         self.panel_drag_state={'owner':owner or self.panel_home[name],'name':name,
             'start':(event.x_root,event.y_root),'dragging':False,'floating':floating,
-            'offset':offset,'size':size}
+            'offset':offset,'size':size,'from_icon':bool(from_icon)}
         try:self.root.grab_set()
         except tk.TclError:pass
 
-    def panel_drop_target(self,x,y):
+    def context_rail_root_bounds(self):
+        """Return the visible or remembered workspace slot for contextual icons."""
+        try:
+            workspace=self.workspace;rail=self.panel_context_rail
+            workspace.update_idletasks()
+            wx,wy=workspace.winfo_rootx(),workspace.winfo_rooty()
+            ww,wh=max(1,workspace.winfo_width()),max(1,workspace.winfo_height())
+            if rail.winfo_ismapped():
+                return (rail.winfo_rootx(),rail.winfo_rooty(),
+                        max(48,rail.winfo_width()),max(1,rail.winfo_height()))
+            rail_width=48
+            panes=list(workspace.panes());host_path=str(self.panel_dock_frame)
+            if not self.panel_group_floating and host_path in panes:
+                host=self.panel_dock_frame
+                hx,hw=host.winfo_rootx(),max(1,host.winfo_width())
+                rx=hx-rail_width if self.panel_group_side=='right' else hx+hw
+            else:
+                rx=wx if self.panel_group_side=='left' else wx+ww-rail_width
+            return (rx,wy,rail_width,wh)
+        except (AttributeError,tk.TclError):
+            return None
+
+    def panel_drop_target(self,x,y,name=None):
         try:
             hx,hy=self.panel_group_handle.winfo_rootx(),self.panel_group_handle.winfo_rooty()
             if hx<=x<hx+self.panel_group_handle.winfo_width() and hy<=y<hy+self.panel_group_handle.winfo_height():return 'items'
         except tk.TclError:pass
-        for group,owner in (('items',self.item_panels),('tools',self.panels)):
+        # Context icons remain a drop target when their palettes are detached.
+        try:
+            bounds=self.context_rail_root_bounds()
+            if bounds is not None:
+                rx,ry,width,height=bounds
+                if rx<=x<rx+width and ry<=y<ry+height:
+                    if self.panel_context_rail.winfo_ismapped() or name in CONTEXT_PANEL_NAMES:
+                        return 'context'
+        except (AttributeError,tk.TclError):pass
+        for group in ('context','items','tools'):
+            owner=self.panel_owner_for_group(group)
             try:
                 if owner.winfo_ismapped():
                     ox,oy=owner.winfo_rootx(),owner.winfo_rooty()
@@ -6524,23 +8335,53 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
             except tk.TclError:continue
         return None
 
-    def panel_drop_preview_geometry(self,group):
-        owner=self.item_panels if group=='items' else self.panels
+    def panel_owner_for_group(self,group):
+        return {'items':self.item_panels,'tools':self.panels,
+                'context':self.panel_context_notebook}[group]
+
+    def panel_drop_preview_geometry(self,group,name=None):
+        owner=self.panel_owner_for_group(group)
+        if group=='context':
+            try:
+                if not owner.winfo_ismapped():
+                    bounds=self.context_rail_root_bounds()
+                    if bounds is not None:
+                        rx,ry,rail_width,_=bounds
+                        panel_name=name or 'Strumento';saved=self.panel_geometry.get(panel_name)
+                        width,height=(360,460) if panel_name=='Strumento' else (330,420)
+                        if saved:
+                            import re
+                            match=re.match(r'(\d+)x(\d+)',str(saved))
+                            if match:width,height=map(int,match.groups())
+                        x=rx-width-8
+                        if x<0:x=rx+rail_width+8
+                        y=ry
+                        x=max(0,min(self.root.winfo_screenwidth()-width,x))
+                        y=max(0,min(self.root.winfo_screenheight()-height,y))
+                        return normalize_window_geometry(
+                            f'{width}x{height}+{x}+{y}',
+                            self.root.winfo_screenwidth(),self.root.winfo_screenheight())
+                    return self.context_palette_default_geometry(name or 'Strumento')
+            except (AttributeError,tk.TclError,TypeError,ValueError):pass
         return f'{max(1,owner.winfo_width())}x{max(1,owner.winfo_height())}+{owner.winfo_rootx()}+{owner.winfo_rooty()}'
 
     def panel_drag_motion(self,event):
         state=self.panel_drag_state
         if state is None:return
         start_x,start_y=state['start']
-        if max(abs(event.x_root-start_x),abs(event.y_root-start_y))>=9:state['dragging']=True
+        if max(abs(event.x_root-start_x),abs(event.y_root-start_y))>=12:state['dragging']=True
         if not state['dragging']:return
-        target=self.panel_drop_target(event.x_root,event.y_root);state['target']=target
-        if target is not None:geometry=self.panel_drop_preview_geometry(target)
+        target=self.panel_drop_target(event.x_root,event.y_root,state.get('name'));state['target']=target
+        if target=='context' and state['name'] not in CONTEXT_PANEL_NAMES:
+            target=None;state['target']=None
+        if target is not None:geometry=self.panel_drop_preview_geometry(target,state['name'])
         else:
             x=max(0,event.x_root-state['offset'][0]);y=max(0,event.y_root-state['offset'][1])
             width,height=state['size'];geometry=f'{width}x{height}+{x}+{y}'
         label=f'PANNELLO · {state["name"].upper()}'
-        self.show_chrome_drag_preview(label,'pannello_items' if target=='items' else ('pannello_tools' if target=='tools' else None),geometry)
+        target_key={'items':'pannello_items','tools':'pannello_tools',
+                    'context':'pannello_context'}.get(target)
+        self.show_chrome_drag_preview(label,target_key,geometry)
         return 'break'
 
     def reorder_chrome_tab_at(self,name,x_root,y_root,owner):
@@ -6566,24 +8407,162 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
             if grabbed is not None and str(grabbed)==str(self.root):self.root.grab_release()
         except tk.TclError:pass
         dragging=state['dragging'] or drag_threshold_reached(
-            state['start'],(event.x_root,event.y_root),threshold=9)
+            state['start'],(event.x_root,event.y_root),threshold=12)
         if not dragging:return
-        self.hide_chrome_drag_preview();name=state['name'];target=self.panel_drop_target(event.x_root,event.y_root)
+        self.hide_chrome_drag_preview();name=state['name'];target=self.panel_drop_target(
+            event.x_root,event.y_root,name)
+        if target=='context' and name not in CONTEXT_PANEL_NAMES:return 'break'
+        if name in CONTEXT_PANEL_NAMES:
+            if target=='context':
+                if self.panel_groups.get(name)!='context':
+                    self.move_panel_group(name,'context',save=False,select=False)
+                if name not in self.panel_floating and name not in self.panel_popovers:
+                    self.detach_panel(name,geometry=self.panel_geometry.get(name) or
+                                      self.context_palette_default_geometry(name),save=False)
+                self.reattach_context_palette(name,save=False)
+                self.schedule_panel_layout_save();return 'break'
         if target is not None:
-            if name in self.panel_floating:self.dock_panel(name,save=False)
+            if name in self.panel_floating or name in self.panel_popovers:
+                self.dock_panel(name,save=False,show_context=(target=='context'))
             if self.panel_groups[name]!=target:self.move_panel_group(name,target,save=False,select=False)
-            owner=self.item_panels if target=='items' else self.panels
+            owner=self.panel_owner_for_group(target)
             if str(self.panel_tabs[name]) in owner.tabs():
                 owner.select(self.panel_tabs[name])
-                if not state['floating'] and state['owner'] is owner:
+                if not state['floating']:
                     self.reorder_panel_at(name,event.x_root,event.y_root,owner)
             self.schedule_panel_layout_save();return 'break'
         x=max(0,event.x_root-state['offset'][0]);y=max(0,event.y_root-state['offset'][1])
         width,height=state['size'];geometry=f'{width}x{height}+{x}+{y}'
         if name in self.panel_floating:
             self.root.tk.call('wm','geometry',self.panel_tabs[name]._w,geometry)
-            self.panel_geometry[name]=geometry;self.schedule_panel_layout_save()
+            if name in self.panel_collapsed:
+                import re
+                saved=self.panel_geometry.get(name) or self.context_palette_default_geometry(name)
+                match=re.fullmatch(r'(\d+)x(\d+)\+(-?\d+)\+(-?\d+)',str(saved))
+                if match:self.panel_geometry[name]=f'{match.group(1)}x{match.group(2)}+{x}+{y}'
+            else:self.panel_geometry[name]=geometry
+            self.place_panel_resize_grips(name)
+            self.schedule_panel_layout_save()
         else:self.detach_panel(name,geometry=geometry)
+        return 'break'
+
+    def context_palette_anchor_edge(self,name):
+        if name not in CONTEXT_PANEL_NAMES or self.panel_groups.get(name)!='context':return None
+        button=getattr(self,'panel_context_buttons',{}).get(name)
+        if button is None:return None
+        try:
+            button.update_idletasks()
+            geometry=self.root.tk.call('wm','geometry',self.panel_tabs[name]._w)
+            import re
+            match=re.fullmatch(r'(\d+)x(\d+)\+(-?\d+)\+(-?\d+)',str(geometry))
+            if match is None:return None
+            width,_,x,_=map(int,match.groups())
+            button_left=button.winfo_rootx();button_right=button_left+button.winfo_width()
+            if abs(x+width-button_left)<=24:return 'e'
+            if abs(x-button_right)<=24:return 'w'
+        except (AttributeError,tk.TclError,TypeError,ValueError):pass
+        return None
+
+    def place_panel_resize_grips(self,name):
+        """Show edge and corner grips only while a panel is detached."""
+        tab=self.panel_tabs.get(name)
+        if tab is None:return
+        grips=getattr(self,'panel_resize_edges',{}).get(name,{})
+        anchored_edge=self.context_palette_anchor_edge(name)
+        hidden_edges=({'e','ne','se'} if anchored_edge=='e' else
+                      {'w','nw','sw'} if anchored_edge=='w' else set())
+        placements={
+            'n':dict(relx=0,rely=0,relwidth=1,height=6),
+            's':dict(relx=0,rely=1,relwidth=1,height=6,y=-6),
+            'e':dict(relx=1,rely=0,relheight=1,width=6,x=-6),
+            'w':dict(relx=0,rely=0,relheight=1,width=6),
+            'nw':dict(relx=0,rely=0,width=14,height=14),
+            'ne':dict(relx=1,rely=0,width=14,height=14,x=-14),
+            'sw':dict(relx=0,rely=1,width=14,height=14,y=-14),
+        }
+        for edge,grip in grips.items():
+            try:
+                if edge in hidden_edges:grip.place_forget()
+                else:grip.place(**placements[edge]);grip.lift()
+            except (KeyError,tk.TclError):pass
+        grip=getattr(self,'panel_resize_grips',{}).get(name)
+        if grip is not None:
+            try:
+                if anchored_edge=='e':grip.place_forget()
+                else:grip.place(relx=1,rely=1,x=-16,y=-16);grip.lift()
+            except tk.TclError:pass
+
+    def hide_panel_resize_grips(self,name):
+        for grip in (getattr(self,'panel_resize_edges',{}).get(name,{}) or {}).values():
+            try:grip.place_forget()
+            except tk.TclError:pass
+        grip=getattr(self,'panel_resize_grips',{}).get(name)
+        if grip is not None:
+            try:grip.place_forget()
+            except tk.TclError:pass
+
+    @staticmethod
+    def resized_panel_geometry(start_width,start_height,delta_x,delta_y,x,y,
+                               screen_width,screen_height,edge='se'):
+        """Resize from the selected edge while keeping its opposite edge fixed."""
+        x=int(x);y=int(y);width=int(start_width);height=int(start_height)
+        dx=int(delta_x);dy=int(delta_y)
+        right=x+width;bottom=y+height
+        if 'w' in edge:
+            min_width=min(320,max(1,right))
+            left=max(0,min(right-min_width,x+dx))
+            width=right-left;x=left
+        elif 'e' in edge:
+            min_width=min(320,max(1,int(screen_width)-x))
+            right=max(x+min_width,min(int(screen_width),right+dx))
+            width=right-x
+        if 'n' in edge:
+            min_height=min(240,max(1,bottom))
+            top=max(0,min(bottom-min_height,y+dy))
+            height=bottom-top;y=top
+        elif 's' in edge:
+            min_height=min(240,max(1,int(screen_height)-y))
+            bottom=max(y+min_height,min(int(screen_height),bottom+dy))
+            height=bottom-y
+        return f'{width}x{height}+{x}+{y}'
+
+    def panel_resize_start(self,event,name,edge='se'):
+        if name not in self.panel_floating and name not in self.panel_popovers:return
+        tab=self.panel_tabs[name]
+        try:geometry=self.root.tk.call('wm','geometry',tab._w)
+        except tk.TclError:return
+        import re
+        match=re.fullmatch(r'(\d+)x(\d+)\+(-?\d+)\+(-?\d+)',str(geometry))
+        if match is None:return
+        width,height,x,y=map(int,match.groups())
+        self.panel_resize_state={'name':name,'start':(event.x_root,event.y_root),
+            'size':(width,height),'position':(x,y),'edge':edge,'grip':event.widget}
+        try:event.widget.grab_set()
+        except tk.TclError:pass
+        return 'break'
+
+    def panel_resize_motion(self,event):
+        state=self.panel_resize_state
+        if state is None:return
+        name=state['name'];start_x,start_y=state['start']
+        x,y=state['position'];width,height=state['size']
+        geometry=self.resized_panel_geometry(width,height,event.x_root-start_x,
+            event.y_root-start_y,x,y,self.root.winfo_screenwidth(),self.root.winfo_screenheight(),
+            state.get('edge','se'))
+        try:self.root.tk.call('wm','geometry',self.panel_tabs[name]._w,geometry)
+        except tk.TclError:return 'break'
+        self.panel_geometry[name]=geometry
+        return 'break'
+
+    def panel_resize_release(self,_event):
+        if self.panel_resize_state is None:return
+        state=self.panel_resize_state
+        self.panel_resize_state=None
+        try:
+            grip=state.get('grip')
+            if grip is not None:grip.grab_release()
+        except (AttributeError,tk.TclError):pass
+        self.schedule_panel_layout_save()
         return 'break'
 
     def panel_tab_double_click(self,event,owner):
@@ -6623,8 +8602,11 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         if name is None and chrome_name is None:return
         menu=tk.Menu(self.root,tearoff=False,bg='#333333',fg='#eeeeee',activebackground='#555555')
         if name is not None:
-            target_group='tools' if self.panel_groups[name]=='items' else 'items'
-            target_name='Livelli / Video' if target_group=='items' else 'Strumenti / Automazioni'
+            source_group=self.panel_groups[name]
+            target_group=('context' if source_group=='tools' else 'tools') if name=='Strumento' else {
+                'items':'tools','tools':'items','context':'tools'}[source_group]
+            target_name={'items':'Livelli / Video','tools':'Strumenti / Automazioni',
+                         'context':'Opzioni strumento'}[target_group]
             include_before=index>0
             include_after=index<len(owner.tabs())-1
             labels=localization.panel_tab_context_menu_labels(
@@ -6656,22 +8638,30 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         owner.insert(panel_insertion_index(order,name,visible),tab)
         owner.select(tab);self.schedule_panel_layout_save()
 
-    def move_panel_group(self,name,target_group,save=True,select=True):
+    def move_panel_group(self,name,target_group,save=True,select=True,open_context=True):
         if name not in self.panel_tabs or target_group not in self.panel_order:return False
         old_group=self.panel_groups[name];old_owner=self.panel_home[name]
         if old_group==target_group:return False
-        tab=self.panel_tabs[name];floating=name in self.panel_floating
+        tab=self.panel_tabs[name];floating=(name in self.panel_floating or name in self.panel_popovers)
+        if name in CONTEXT_PANEL_NAMES and old_group=='context' and target_group!='context' and floating:
+            self.dock_panel(name,save=False,show_context=False)
+            old_owner=self.panel_home[name];floating=False
         visible=str(tab) in old_owner.tabs()
         if visible:old_owner.forget(tab)
         self.panel_order,self.panel_groups=move_panel_group_layout(
             self.panel_order,self.panel_groups,name,target_group)
-        owner=self.item_panels if target_group=='items' else self.panels
+        owner=self.panel_owner_for_group(target_group)
         self.panel_home[name]=owner
         if visible:
             self.insert_panel_in_order(name)
             if select:owner.select(tab)
+            if target_group=='context' and open_context:
+                self.set_context_palette_visible(name,True,save=False)
         elif floating and select:
             self.root.tk.call('wm','deiconify',tab._w);self.root.tk.call('raise',tab._w)
+        if old_group=='context' and name=='Strumento' and target_group!='context':
+            self.panel_context_visible.set(False)
+        self.refresh_context_panel_rail()
         if save:self.schedule_panel_layout_save()
         return True
 
@@ -6684,29 +8674,75 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         if position>=len(owner.tabs()):owner.add(tab,text=tab_title)
         else:owner.insert(position,tab,text=tab_title)
 
-    def detach_panel(self,name,geometry=None,save=True):
+    def detach_panel(self,name,geometry=None,save=True,popover=False):
         if name in self.panel_floating:return
         owner=self.panel_home[name];tab=self.panel_tabs[name]
+        if name in self.panel_popovers:
+            try:
+                geometry=normalize_window_geometry(geometry or self.panel_geometry.get(name),
+                    self.root.winfo_screenwidth(),self.root.winfo_screenheight())
+                self.root.tk.call('wm','geometry',tab._w,geometry)
+                if not popover:
+                    self.root.tk.call('wm','deiconify',tab._w)
+                    self.root.tk.call('raise',tab._w)
+            except tk.TclError as error:
+                self.status.set(f'Impossibile spostare il pannello {name}: {error}')
+                return
+            if not popover:
+                self.panel_popovers.discard(name)
+                self.panel_floating[name]=True
+            self.panel_visibility[name].set(True)
+            self.panel_geometry[name]=geometry
+            self.place_panel_resize_grips(name)
+            self.refresh_context_panel_rail()
+            if save:self.schedule_panel_layout_save()
+            return
         if str(tab) not in owner.tabs():return
         owner.forget(tab);self.panel_headers[name].pack(fill='x',padx=6,pady=4,before=self.panel_scroll_canvases[name])
         try:
             self.root.tk.call('wm','manage',tab._w)
+            self.root.tk.call('wm','transient',tab._w,self.root._w)
+            self.root.tk.call('wm','overrideredirect',tab._w,1)
             localization.set_window_title(tab,name)
-            geometry=normalize_window_geometry(geometry or self.panel_geometry.get(name),
+            fallback=(self.context_palette_default_geometry(name) if name in CONTEXT_PANEL_NAMES and
+                      self.panel_groups.get(name)=='context' else None)
+            geometry=normalize_window_geometry(geometry or self.panel_geometry.get(name) or fallback,
                 self.root.winfo_screenwidth(),self.root.winfo_screenheight())
             self.root.tk.call('wm','geometry',tab._w,geometry)
             self.root.tk.call('wm','minsize',tab._w,min(320,self.root.winfo_screenwidth()),min(240,self.root.winfo_screenheight()))
             self.root.tk.call('wm','protocol',tab._w,'WM_DELETE_WINDOW',self.panel_close_callbacks[name])
+            if not popover:
+                # The frame may have been withdrawn on its previous dock.
+                self.root.tk.call('wm','deiconify',tab._w)
+                self.root.tk.call('raise',tab._w)
         except tk.TclError as error:
-            self.panel_headers[name].pack_forget();owner.add(tab,text=f'{name}  ×')
+            try:self.root.tk.call('wm','withdraw',tab._w)
+            except tk.TclError:pass
+            try:self.root.tk.call('wm','forget',tab._w)
+            except tk.TclError:pass
+            self.panel_headers[name].pack_forget()
+            self.panel_floating.pop(name,None);self.panel_popovers.discard(name)
+            self.panel_collapsed.discard(name);self.panel_visibility[name].set(True)
+            if str(tab) not in owner.tabs():
+                try:self.insert_panel_in_order(name)
+                except (AttributeError,IndexError,KeyError,tk.TclError,ValueError):
+                    owner.add(tab,text=self.dock_tab_title(name))
+            self.refresh_context_panel_rail()
             self.status.set(f'Impossibile staccare il pannello {name}: {error}')
             return
-        self.panel_floating[name]=True;self.panel_visibility[name].set(True)
+        if popover:self.panel_popovers.add(name)
+        else:self.panel_floating[name]=True
+        self.panel_visibility[name].set(True)
         self.panel_geometry[name]=geometry
+        self.refresh_context_panel_icons()
+        self.place_panel_resize_grips(name)
+        if name=='Strumento' and self.panel_groups.get(name)=='context':self.panel_context_visible.set(True)
+        self.refresh_context_panel_rail()
         if save:self.schedule_panel_layout_save()
 
-    def dock_panel(self,name,save=True):
-        if name not in self.panel_floating:return
+    def dock_panel(self,name,save=True,show_context=True):
+        if name not in self.panel_floating and name not in self.panel_popovers:return
+        if name in self.panel_collapsed:self.expand_context_floating_panel(name,save=False)
         tab=self.panel_tabs[name];owner=self.panel_home[name]
         try:
             geometry=self.root.tk.call('wm','geometry',tab._w)
@@ -6716,32 +8752,56 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         except tk.TclError as error:
             self.status.set(f'Impossibile riagganciare il pannello {name}: {error}')
             return
-        self.panel_headers[name].pack_forget();self.panel_floating.pop(name,None)
+        self.panel_headers[name].pack_forget();self.panel_floating.pop(name,None);self.panel_popovers.discard(name)
+        self.hide_panel_resize_grips(name)
         self.insert_panel_in_order(name)
         self.panel_visibility[name].set(True);owner.select(tab)
+        if name=='Strumento' and self.panel_groups.get(name)=='context':self.panel_context_visible.set(True)
+        self.refresh_context_panel_rail()
+        if show_context and name in CONTEXT_PANEL_NAMES and self.panel_groups.get(name)=='context':
+            self.set_context_palette_visible(name,True,save=False)
         if save:self.schedule_panel_layout_save()
 
     def hide_panel(self,name,save=True):
-        if name in self.panel_floating:self.dock_panel(name,save=False)
-        owner=self.panel_home[name];tab=self.panel_tabs[name]
-        if str(tab) in owner.tabs():owner.forget(tab)
+        if name in CONTEXT_PANEL_NAMES and self.panel_groups.get(name)=='context':
+            self.set_context_palette_visible(name,False,save=save);return
+        tab=self.panel_tabs[name]
+        if name in self.panel_floating:
+            try:
+                geometry=self.root.tk.call('wm','geometry',tab._w)
+                if geometry:
+                    self.panel_geometry[name]=normalize_window_geometry(
+                        geometry,self.root.winfo_screenwidth(),self.root.winfo_screenheight())
+                self.root.tk.call('wm','withdraw',tab._w)
+            except tk.TclError as error:
+                self.status.set(f'Impossibile nascondere il pannello {name}: {error}')
+                return
+        else:
+            owner=self.panel_home[name]
+            if str(tab) in owner.tabs():owner.forget(tab)
         self.panel_visibility[name].set(False)
+        self.refresh_context_panel_rail()
         if save:self.schedule_panel_layout_save()
 
     def show_panel(self,name,save=True):
+        if name in CONTEXT_PANEL_NAMES and self.panel_groups.get(name)=='context':
+            self.set_context_palette_visible(name,True,save=save);return
         if name in self.panel_floating:
             self.root.tk.call('wm','deiconify',self.panel_tabs[name]._w)
         else:
             owner=self.panel_home[name];tab=self.panel_tabs[name]
             if str(tab) not in owner.tabs():
                 self.insert_panel_in_order(name)
+            if self.panel_groups.get(name)=='context':
+                self.set_context_panel_visible(True,save=False)
             owner.select(tab)
         self.panel_visibility[name].set(True)
+        self.refresh_context_panel_rail()
         if save:self.schedule_panel_layout_save()
 
     def select_panel(self,name):
         self.show_panel(name)
-        if name in self.panel_floating:
+        if name in self.panel_floating or name in self.panel_popovers:
             self.root.tk.call('wm','deiconify',self.panel_tabs[name]._w)
             self.root.tk.call('raise',self.panel_tabs[name]._w)
         else:self.panel_home[name].select(self.panel_tabs[name])
@@ -6751,7 +8811,8 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         else:self.hide_panel(name)
 
     def schedule_panel_layout_save(self,name=None):
-        if getattr(self,'restoring_panel_layout',False) or (name is not None and name not in self.panel_floating):return
+        if (getattr(self,'restoring_panel_layout',False) or
+                (name is not None and name not in self.panel_floating and name not in self.panel_popovers)):return
         if self.panel_layout_save_after is not None:
             try:self.root.after_cancel(self.panel_layout_save_after)
             except tk.TclError:pass
@@ -6781,6 +8842,9 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
             return
         selected=localization.set_language(code,self.root)
         self.language_var.set(selected)
+        self.refresh_context_options_button()
+        self.history_panel_tooltip.text=localization.tr('Storia')
+        self.refresh_menu_shortcut_labels()
         if self.video_info is not None:
             self.refresh_video_list(force_rebuild=True)
         self.command_palette.refresh_language()
@@ -6789,15 +8853,32 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
 
     def panel_layout_snapshot(self):
         floating={}
-        for name in self.panel_floating:
+        geometries=dict(getattr(self,'panel_geometry',{}))
+        for name in set(self.panel_floating)|set(self.panel_popovers):
             if name not in self.panel_tabs:continue
-            try:geometry=self.root.tk.call('wm','geometry',self.panel_tabs[name]._w)
-            except tk.TclError:geometry=self.panel_geometry.get(name,'')
-            if geometry:floating[name]=geometry
-        return {'order':{group:list(names) for group,names in self.panel_order.items()},
+            if name in self.panel_collapsed:
+                geometry=self.panel_geometry.get(name,'')
+            else:
+                try:geometry=self.root.tk.call('wm','geometry',self.panel_tabs[name]._w)
+                except tk.TclError:geometry=self.panel_geometry.get(name,'')
+            if geometry:
+                geometry=normalize_window_geometry(geometry,self.root.winfo_screenwidth(),self.root.winfo_screenheight())
+                geometries[name]=geometry
+                if name in self.panel_floating and not (name in CONTEXT_PANEL_NAMES and self.panel_groups.get(name)=='context'):
+                    floating[name]=geometry
+        context_visible_panels=[name for name in CONTEXT_PANEL_NAMES
+            if self.panel_groups.get(name)=='context' and
+               self.panel_visibility.get(name) and self.panel_visibility[name].get()]
+        return {'version':PANEL_LAYOUT_VERSION,
+                'order':{group:list(names) for group,names in self.panel_order.items()},
                 'groups':dict(self.panel_groups),
                 'hidden':[name for name,var in self.panel_visibility.items() if not var.get()],
-                'floating':floating}
+                'floating':floating,'geometry':geometries,
+                'collapsed':[name for name in CONTEXT_PANEL_NAMES if name in self.panel_collapsed],
+                'context_visible_panels':context_visible_panels,
+                'context_visible':bool(self.panel_visibility.get('Strumento') and
+                                       self.panel_visibility['Strumento'].get() and
+                                       self.panel_groups.get('Strumento')=='context')}
 
     def refresh_workspace_menu(self):
         menu=getattr(self,'workspace_menu',None)
@@ -6876,21 +8957,47 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         defaults={name:PANEL_DEFAULT_GROUPS.get(name,'tools') for name in self.panel_tabs}
         normalized=normalize_panel_layout(layout,list(self.panel_tabs),defaults,
             self.root.winfo_screenwidth(),self.root.winfo_screenheight())
+        requested_collapsed=layout.get('collapsed',()) if isinstance(layout,dict) else ()
+        if not isinstance(requested_collapsed,(list,tuple,set)):requested_collapsed=()
+        collapsed={name for name in requested_collapsed if name in CONTEXT_PANEL_NAMES}
+        collapsed_geometries={name:normalized['geometry'].get(name) for name in collapsed}
         self.restoring_panel_layout=True
         try:
-            for name in list(self.panel_floating):self.dock_panel(name,save=False)
-            for name,visible in self.panel_visibility.items():
-                if not visible.get():self.show_panel(name,save=False)
+            for name in list(set(self.panel_floating)|set(self.panel_popovers)):
+                self.dock_panel(name,save=False,show_context=False)
             for name,group in normalized['groups'].items():
                 if self.panel_groups.get(name)!=group:self.move_panel_group(name,group,save=False,select=False)
-            self.panel_order={group:list(normalized['order'][group]) for group in ('items','tools')}
-            for group,owner in (('items',self.item_panels),('tools',self.panels)):
+            self.panel_order={group:list(normalized['order'].get(group,[]))
+                              for group in ('items','tools','context')}
+            self.panel_geometry.update(normalized['geometry'])
+            for group in ('items','tools','context'):
+                owner=self.panel_owner_for_group(group)
                 for index,name in enumerate(self.panel_order[group]):
                     owner.insert(index,self.panel_tabs[name])
-            for name in normalized['hidden']:self.hide_panel(name,save=False)
             for name,geometry in normalized['floating'].items():
-                if self.panel_visibility[name].get():self.detach_panel(name,geometry=geometry,save=False)
-            for owner in (self.item_panels,self.panels):
+                if name in CONTEXT_PANEL_NAMES and normalized['groups'].get(name)=='context':
+                    self.panel_geometry[name]=geometry;continue
+                self.detach_panel(name,geometry=geometry,save=False)
+            for name in normalized['hidden']:self.hide_panel(name,save=False)
+            for name in self.panel_tabs:
+                if name in normalized['hidden']:
+                    self.panel_visibility[name].set(False)
+                elif not (name in CONTEXT_PANEL_NAMES and
+                          normalized['groups'].get(name)=='context'):
+                    self.panel_visibility[name].set(True)
+            visible_context=set(normalized.get('context_visible_panels',()))
+            for name in CONTEXT_PANEL_NAMES:
+                if normalized['groups'].get(name)=='context':
+                    self.set_context_palette_visible(name,name in visible_context,save=False)
+            for name in collapsed & visible_context:
+                if normalized['groups'].get(name)!='context':continue
+                geometry=collapsed_geometries.get(name)
+                if geometry:self.panel_geometry[name]=geometry
+                if name not in self.panel_floating:
+                    self.detach_panel(name,geometry=geometry or self.panel_geometry.get(name),save=False)
+                self.collapse_context_floating_panel(name,save=False)
+            self.refresh_context_panel_rail()
+            for owner in (self.item_panels,self.panels,self.panel_context_notebook):
                 if owner.tabs():owner.select(owner.tabs()[0])
         except (AttributeError,KeyError,TypeError,tk.TclError) as error:
             self.status.set('Layout pannelli ignorato: '+str(error))
@@ -6898,7 +9005,11 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         if save:self.save_panel_layout()
 
     def restore_panel_layout(self):
-        layout=self.read_ui_preferences().get('panel_layout',{})
+        preferences=self.read_ui_preferences()
+        layout=prepare_startup_panel_layout(
+            preferences.get('panel_layout',{}),list(self.panel_tabs),
+            {name:PANEL_DEFAULT_GROUPS.get(name,'tools') for name in self.panel_tabs},
+            self.root.winfo_screenwidth(),self.root.winfo_screenheight())
         self.apply_panel_layout(layout,save=False)
 
     def animate_selection(self):
@@ -6915,8 +9026,10 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
             self.selection_animation_after=self.root.after(160,self.animate_selection)
             return
         self.ants_phase=(self.ants_phase+1)%8
-        self.update_selection_animation()
-        self.selection_animation_after=self.root.after(80,self.animate_selection)
+        try:self.update_selection_animation()
+        finally:
+            if self.selection_animation.get():
+                self.selection_animation_after=self.root.after(80,self.animate_selection)
 
     def update_selection_animation(self):
         if getattr(self,'ants_vector_mode',False):
@@ -6935,11 +9048,8 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
                 data=selection_bitmap_xbm_data(mask[y:y+h,x:x+w]) if w and h else selection_bitmap_xbm_data(np.zeros((1,1),dtype=np.uint8))
                 return tk.BitmapImage(master=self.root,data=data,foreground=color),x,y
             if self.ants_band_edges is None and self.ants_zero_edges is None:
-                # Dense bitmap contours are expensive to encode for all eight
-                # animation steps after every zoom. Keep only the two
-                # complementary four-pixel phases; intermediate steps reuse
-                # the nearest phase without changing the selection mask.
-                phase=0 if self.ants_phase%8<4 else 4
+                # At low zoom dense masks reuse two complementary phases.
+                phase=self.ants_phase%8 if getattr(self,'scale',1.0)>=2 else (0 if self.ants_phase%8<4 else 4)
                 if phase not in self.ants_frames:
                     white=((self.ants_pattern+phase)%8)<4
                     images=(bitmap('white',edge&white),bitmap('black',edge&~white))
@@ -7030,7 +9140,7 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
 
     def update_selection_bitmap_tiles(self):
         """Yield dense bitmap-outline uploads to Tk between bounded tile callbacks."""
-        phase=0 if self.ants_phase%8<4 else 4
+        phase=self.ants_phase%8 if getattr(self,'scale',1.0)>=2 else (0 if self.ants_phase%8<4 else 4)
         tiles=self.ants_frames.get(phase)
         if tiles is not None:
             self.show_selection_bitmap_tiles(tiles)
@@ -7138,7 +9248,10 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         color_view=self.show_delete_area.get()
         fast_zoom=self.zoom_preview_timer is not None or self.wand_stroke is not None
         preview_limit=128 if self.wand_stroke is not None else 300
-        if not fast_zoom and not color_view and shown_size[0]*shown_size[1]>200_000:
+        # At high zoom draw at screen resolution. Overlapping Tk dashed lines
+        # can lose their phase offset on Windows and hide the white stroke.
+        use_vectors=not fast_zoom and not color_view
+        if use_vectors and shown_size[0]*shown_size[1]>200_000:
             import cv2,numpy as np,math
             doc_w,doc_h=self.doc.size
             padding=max(32,int(math.ceil(64/max(self.scale,1e-6))))
@@ -7173,7 +9286,7 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
                 if place:self.place_selection_outline(0,0)
                 return
         self.canvas.delete('selection_outline');self.ants_vector_items=[]
-        key=(id(self.doc),id(self.doc.selection),self.doc.selection_revision,box,shown_size,color_view,fast_zoom,preview_limit,self.selection_animation.get(),
+        key=(id(self.doc),id(self.doc.selection),self.doc.selection_revision,box,shown_size,color_view,fast_zoom,preview_limit,self.selection_animation.get(),use_vectors,
              self.delete_colors_opaque.get() if color_view else None,
              self.show_unselected.get() if color_view else None,
              tuple(flag.get() for flag in self.deletion_color_enabled) if color_view else None,
@@ -7206,7 +9319,7 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         # Raster edges are exact without contour tracing; trace only sparse candidates for vectors.
         boundary_pixels=cv2.countNonZero(boundary)
         vector_limit=max(5_000,boundary.size//100)
-        vector_candidate=(not fast_zoom and not color_view and boundary.size>200_000)
+        vector_candidate=use_vectors and boundary.size>200_000
         contours=()
         if vector_candidate and boundary_pixels<=vector_limit:
             contours,_=cv2.findContours(mask,cv2.RETR_LIST,cv2.CHAIN_APPROX_SIMPLE)
@@ -7265,7 +9378,8 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
                              self.ants_band_edges is None and self.ants_zero_edges is None and
                              boundary.size>200_000)
         if self.ants_tile_mode:
-            self.ants_tile_boxes=selection_bitmap_tile_boxes(values.shape[1],values.shape[0])
+            boxes=selection_bitmap_tile_boxes(values.shape[1],values.shape[0])
+            self.ants_tile_boxes=tuple((a,b,c,d) for a,b,c,d in boxes if boundary[b:d,a:c].any())
         self.ants_frames={}
         edge_arrays=(self.ants_boundary,self.ants_band_edges,self.ants_zero_edges)
         # Dense edges use masks to avoid retaining large coordinate arrays.
@@ -7294,7 +9408,7 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
                self.ants_tile_mode,self.ants_tile_boxes)
         cache=[item for item in cache if item[0]!=key]
         cache.append((key,self.doc.selection,state))
-        cache_limit=(4 if self.ants_bitmap_mode and not color_view else
+        cache_limit=(1 if self.scale>=2 else 4 if self.ants_bitmap_mode and not color_view else
                      1 if shown_size[0]*shown_size[1]>1_000_000 else 2)
         cache=cache[-cache_limit:]
         self.selection_outline_cache=cache
@@ -7303,9 +9417,10 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
 
     def nudge_layers(self,dx,dy):
         if self.doc is None or self.busy: return 'break'
-        if not self.selected_layer_indices(): return 'break'
+        indices=[index for index in self.selected_layer_indices() if not self.doc.layers[index].lock_position]
+        if not indices:return 'break'
         self.doc.checkpoint()
-        for index in self.selected_layer_indices(): self.doc.layers[index].x+=dx;self.doc.layers[index].y+=dy
+        for index in indices: self.doc.layers[index].x+=dx;self.doc.layers[index].y+=dy
         self.doc.changed();self.render();return 'break'
 
     def sync_canvas_selection(self):
@@ -7439,6 +9554,8 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
             if self.doc.selection is None:
                 self.status.set('Crea prima una selezione di pixel da spostare.');return
             source,offset=self.doc.selection_extent();layer=self.doc.layer
+            if layer.lock_pixels or layer.lock_position:
+                self.status.set(localization.tr('Il livello attivo è bloccato per lo spostamento dei pixel.'));return
             self.pixel_move_state={'document':self.doc,'identity':layer.identity,'start':p,
                 'source':source,'source_offset':offset,'base_pixels':layer.pixels,
                 'base_origin':(layer.x,layer.y),'checkpoint':False,'moved':False,
@@ -7500,6 +9617,9 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
             else: self.draw_lasso_trace()
         elif tool=='Riempi':
             self.preview_ai.set(False)
+            if self.fill_gradient.enabled.get():
+                self.gradient_drag=(self.doc,self.doc.layer.identity,p)
+                return
             self.action(lambda:self.doc.fill(self.foreground.get(),self.brush_opacity.get(),p,self.wand_tolerance.get(),self.wand_contiguous.get()),'Riempita l’area del colore cliccato. Ctrl+Z annulla.')
         elif tool==COLOR_INTENSITY_TOOL:
             self.select_color_intensity(p,e.state)
@@ -7509,24 +9629,71 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
             self.wand_stroke=dict(document=self.doc,layer=self.doc.layer.identity,changed=False,started=False,last=0)
             self.wand_at(e,force=True)
         elif tool in ('Gomma','Pennello','Sposta livello') or (tool=='Naviga' and self.canvas_auto_select.get()):
+            if ((tool=='Pennello' and self.doc.layer.lock_pixels) or
+                    (tool=='Gomma' and (self.doc.layer.lock_pixels or self.doc.layer.lock_alpha))):
+                self.status.set(localization.tr('Il livello attivo è bloccato.'));return
+            movable=[index for index in self.selected_layer_indices()
+                     if not self.doc.layers[index].lock_position]
+            if (tool=='Sposta livello' or (tool=='Naviga' and self.canvas_auto_select.get())) and not movable:
+                self.status.set(localization.tr('I livelli selezionati sono bloccati per lo spostamento.'));return
+            self.line_just_fixed=False
+            self.steady_path=None
+            self.canvas.delete('steady_trace')
+            if tool=='Pennello' and getattr(self,'line_enabled',None) and self.line_enabled.get() and (self.brush_line or e.state&1):
+                if not self.brush_line:self.begin_brush_line(p,True)
+                self.brush_line['down']=True
+                self.preview_brush_line(e)
+                return
+            if tool=='Pennello' and getattr(self,'brush_segments',None) and self.segment_enabled.get():
+                self.segment_drag=(self.doc,self.doc.layer.identity,self.doc.revision,[p])
+                self.last_point=None
+                return
             self.doc.checkpoint();self.last_point=p;self.auto_selection=False
             if tool in ('Sposta livello','Naviga'):
                 self.move_preview_active=False;self.moving_layer_cache=None;self.moving_screen_cache=None;self.moving_viewport_group_cache=None;self.moving_selected_source=None;self.moving_preview_approximate=False
                 self.ruler_snap_latches={'vertical':None,'horizontal':None}
                 self.layer_move_start=(id(self.doc),tuple((self.doc.layers[index].identity,
-                    self.doc.layers[index].x,self.doc.layers[index].y) for index in self.selected_layer_indices()))
+                    self.doc.layers[index].x,self.doc.layers[index].y) for index in movable))
             if tool in ('Gomma','Pennello'):
                 base_pixels=self.doc.layer.pixels
                 self.doc.layer.pixels=base_pixels.copy()
                 self.paint_stroke=(id(self.doc),self.doc.layer.identity)
-                if ((self.brush_edge.get()=='Graduale' and int(self.brush_hardness.get())<100)
-                        or self.brush_spacing.get()>0 or self.brush_flow.get()<100):
+                self.paint_smoothed_point=p;self.brush_cursor_angle=0.0
+                if (tool=='Pennello' and getattr(self,'brush_effects',None)) or (hasattr(self,'dynamic_vars') and brush_dynamics.active({k:v.get() for k,v in self.dynamic_vars.items()})) or (hasattr(self,'brush_feather') and self.brush_feather.get()) or (self.tool.get()=='Pennello' and (getattr(self,'brush_multicolor',False) or getattr(self,'brush_gradient',None))) or brush_stroke_needs_coverage_state(
+                        self.brush_edge.get(),self.brush_hardness.get(),
+                        self.brush_spacing.get(),self.brush_flow.get(),self.brush_opacity.get()):
                     self.paint_stroke_state={'base':base_pixels,'coverage':{},'tile_size':32,
                                              'spacing_residual':0.0,'dab_count':0,'dab_work':0}
                 else:self.paint_stroke_state=None
                 self.preview_ai.set(False);self.paint_at(p);self.schedule()
 
     def drag(self,e):
+        if getattr(self,'brush_line',None):
+            self.preview_brush_line(e)
+            return
+        self.line_just_fixed=False
+        if hasattr(self,'guide_stabilized') and self.guide_stabilized(e):return
+        if getattr(self,'segment_drag',None):
+            points=self.segment_drag[3]
+            p=self.point(e,bounded=False)
+            if math.dist(p,points[-1])>=max(1,2/self.scale):
+                points.append(p)
+                coords=[v for x,y in points for v in (self.ox+x*self.scale,self.oy+y*self.scale)]
+                self.canvas.delete('segment_trace')
+                self.canvas.create_line(*coords,width=max(1,self.brush.get()*self.scale),fill='#baa374',
+                    stipple='gray50',capstyle='round',joinstyle='round',tags='segment_trace')
+            return
+        if getattr(self,'gradient_drag',None):
+            _,_,(x,y)=self.gradient_drag
+            x=self.ox+x*self.scale;y=self.oy+y*self.scale
+            u=self.canvas.canvasx(e.x);v=self.canvas.canvasy(e.y)
+            self.canvas.delete('fill_direction')
+            if self.fill_gradient.mode.get()=='Circolare':
+                radius=math.hypot(u-x,v-y)
+                self.canvas.create_oval(x-radius,y-radius,x+radius,y+radius,outline='#00eaff',dash=(4,3),tags='fill_direction')
+            for color,width in [('black',3),('white',1)]:
+                self.canvas.create_line(x,y,u,v,arrow='last',fill=color,width=width,tags='fill_direction')
+            return
         if self.guide_drag_state is not None:
             self.guide_drag_motion(e);return 'break'
         if self.clone_stroke is not None:
@@ -7618,7 +9785,15 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         if self.last_point is None: return
         p=self.point(e,bounded=tool not in ('Sposta livello','Ritaglia'))
         if p is None: return
-        if tool in ('Gomma','Pennello'): self.paint_at(p,previous=self.last_point)
+        if tool in ('Gomma','Pennello'):
+            previous_smoothed=self.paint_smoothed_point or self.last_point
+            smoothed=stabilize_brush_point(previous_smoothed,p,self.brush_stabilization.get())
+            if hasattr(self,'brush_curve') and self.brush_curve.get():
+                smoothed=brush_dynamics.smooth(previous_smoothed,smoothed,self.brush_curve.get())
+            dx=smoothed[0]-previous_smoothed[0];dy=smoothed[1]-previous_smoothed[1]
+            if dx*dx+dy*dy>1e-10:self.brush_cursor_angle=math.atan2(dy,dx)
+            self.paint_at(smoothed,previous=self.last_point)
+            self.paint_smoothed_point=smoothed;self.last_point=smoothed
         elif tool=='Sposta livello' or (tool=='Naviga' and self.canvas_auto_select.get()):
             raw_dx,raw_dy=round(p[0]-self.last_point[0]),round(p[1]-self.last_point[1])
             if raw_dx or raw_dy:
@@ -7627,7 +9802,10 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
                 if not dx and not dy:
                     self.last_point=(self.last_point[0]+raw_dx,self.last_point[1]+raw_dy)
                     return
-                moving_layers=[self.doc.layers[index] for index in self.selected_layer_indices()]
+                moving_layers=[self.doc.layers[index] for index in self.selected_layer_indices()
+                               if not self.doc.layers[index].lock_position]
+                if not moving_layers:
+                    self.status.set(localization.tr('I livelli selezionati sono bloccati per lo spostamento.'));return
                 if self.only_selected.get():self.capture_selected_move_source(moving_layers)
                 self.move_preview_active=True
                 base_revision=self.doc.composition_revision
@@ -7637,10 +9815,45 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
                 if not self.only_selected.get():
                     self.record_composition_damage(moving_layers,base_revision,move_delta=(dx,dy))
                 self.last_point=(self.last_point[0]+raw_dx,self.last_point[1]+raw_dy)
-        if tool!='Sposta livello': self.last_point=p
+        if tool not in ('Sposta livello','Gomma','Pennello'): self.last_point=p
+        if tool in ('Gomma','Pennello'):self.draw_brush_cursor()
         self.schedule()
 
     def release(self,e):
+        if getattr(self,'steady_path',None):
+            self.flush_stabilized(self.point(e,bounded=not getattr(self,'segment_drag',None)))
+        if getattr(self,'brush_line',None):
+            self.preview_brush_line(e)
+            self.brush_line['down']=False
+            return
+        if getattr(self,'line_just_fixed',False):
+            brush_effects.finish(self)
+            self.line_just_fixed=False
+            self.last_point=self.paint_stroke=self.paint_stroke_state=self.paint_smoothed_point=None
+            self.segment_drag=None
+            return
+        if getattr(self,'segment_drag',None):
+            doc,identity,revision,points=self.segment_drag[:4]
+            self.canvas.delete('segment_trace')
+            if (self.doc is doc and doc.layer.identity==identity and doc.revision==revision
+                    and not self.busy and self.tool.get()=='Pennello' and self.brush_segments):
+                points.append(self.point(e,bounded=False))
+                self.finish_segment_path(points)
+            self.segment_drag=None
+            return
+        if getattr(self,'gradient_drag',None):
+            doc,identity,start=self.gradient_drag
+            self.gradient_drag=None
+            self.canvas.delete('fill_direction')
+            if self.doc is not doc or self.busy or doc.layer.identity!=identity or self.tool.get()!='Riempi':return
+            end=self.point(e,bounded=False)
+            if math.dist(start,end)*self.scale<3:end=None
+            panel=self.fill_gradient
+            if panel.enabled.get():
+                self.action(lambda:doc.fill(self.foreground.get(),panel.opacity.get(),start,
+                    self.wand_tolerance.get(),self.wand_contiguous.get(),gradient=panel.config(),end=end),
+                    'Sfumatura applicata. Ctrl+Z annulla.')
+            return
         self.draw_ruler_snap_feedback()
         if self.guide_drag_state is not None:
             self.guide_drag_release(e);return 'break'
@@ -7659,7 +9872,7 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
                 self.edit_history.record();self.schedule()
                 self.status.set('Selezione spostata; contenuto immagine invariato. Ctrl+Z annulla.')
             return
-        if self.clone_stroke is not None:self.clone_stroke=None;return
+        if self.clone_stroke is not None:self.clone_stroke=None;self.draw_brush_cursor();return
         if self.puppet is not None:
             point=self.point(e,bounded=False) if self.doc is not None else None
             local=None if point is None else (point[0]-self.doc.layer.x,point[1]-self.doc.layer.y)
@@ -7686,12 +9899,17 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
                 if self.append_lasso_points(p,e.state):self.draw_lasso_trace()
         self.crop_drag=None
         was_painting=self.paint_stroke is not None
+        if was_painting and self.doc is not None and self.tool.get() in ('Gomma','Pennello') and self.last_point is not None:
+            endpoint=self.point(e)
+            if endpoint is not None and math.hypot(endpoint[0]-self.last_point[0],endpoint[1]-self.last_point[1])>0.05:
+                self.paint_at(endpoint,previous=self.last_point)
+        if was_painting:brush_effects.finish(self)
         was_moving=getattr(self,'move_preview_active',False)
         was_approximate=was_moving and getattr(self,'moving_preview_approximate',False)
         move_start=self.layer_move_start;self.layer_move_start=None
         if was_moving and move_start is not None and self.doc is not None and move_start[0]==id(self.doc):
             self.snap_layer_positions_to_rulers()
-        self.last_point=None;self.lasso_press_start=None;self.paint_stroke=None;self.paint_stroke_state=None;self.lasso_click_only=False
+        self.last_point=None;self.lasso_press_start=None;self.paint_stroke=None;self.paint_stroke_state=None;self.paint_smoothed_point=None;self.lasso_click_only=False
         if was_approximate:
             if self.doc is not None and not self.only_selected.get():
                 self.clear_composition_damage()
@@ -7711,6 +9929,25 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         self.moving_layer_cache=None;self.moving_preview_approximate=False
         if was_painting or was_moving:self.schedule()
 
+    def wand_reference_limit(self):
+        if not (self.wand_advanced.get() and self.wand_weighted.get() and self.wand_keep_colors.get()):return 0
+        value=self.wand_limit.get()
+        return int(value) if value.isdigit() else 2**31-1
+
+    def clear_wand_colors(self):
+        if self.doc is not None and self.doc.selection is not None:
+            self.doc.selection._wand_colors=()
+        self.refresh_wand_colors()
+
+    def refresh_wand_colors(self):
+        colors=getattr(getattr(self.doc,'selection',None),'_wand_colors',())[:self.wand_reference_limit()]
+        if colors==getattr(self,'_shown_wand_colors',None):return
+        self._shown_wand_colors=colors
+        canvas=self.wand_swatches;canvas.delete('all')
+        for i,color in enumerate(colors[:10]):
+            canvas.create_rectangle(i*19+1,2,i*19+17,19,fill='#%02x%02x%02x'%color,outline='#999999')
+        if len(colors)>10:canvas.create_text(194,11,text=f'+{len(colors)-10}',anchor='w',fill='white')
+
     def wand_at(self,event,force=False):
         stroke=self.wand_stroke
         if stroke is None or self.doc is not stroke['document'] or self.doc.layer.identity!=stroke['layer']:return
@@ -7722,13 +9959,26 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         try:
             tolerance=self.wand_tolerance.get();contiguous=self.wand_contiguous.get()
             feather=max(0.0,float(self.selection_feather.get())) if self.selection_feather_wand.get() else 0.0
-            signature=(point,mode,tolerance,contiguous,feather,self.doc.revision,id(self.doc.selection))
+            advanced=self.wand_advanced.get()
+            intensity=self.selection_feather_intensity.get() if feather else 100
+            sharpness=self.selection_feather_sharpness.get() if self.selection_feather_wand.get() else 0
+            falloff=max(0,min(100,self.wand_falloff.get())) if advanced and self.wand_weighted.get() else None
+            metric=tuple(k for k,v in self.wand_channels.items() if v.get()) if falloff is not None else 'rgb'
+            if not metric:
+                self.status.set('Seleziona almeno un canale, la tonalità o la luminosità.');return
+            criteria=tuple(k for k,v in self.wand_filter_channels.items() if v.get()) if advanced else ('r','g','b')
+            if not criteria:
+                self.status.set('Scegli almeno un criterio per la tolleranza colore.');return
+            settings=(point,mode,tolerance,contiguous,feather,falloff,metric,criteria,intensity,sharpness)
+            signature=(*settings,self.doc.revision,id(self.doc.selection))
             if signature==stroke.get('last_signature'): return
             operation='add' if mode=='replace' and stroke['started'] else mode
             changed=self.doc.magic_selection(point,tolerance,contiguous,operation,
-                checkpoint=not stroke['changed'],feather=feather)
+                checkpoint=not stroke['changed'],feather=feather,falloff=falloff,metric=metric,criteria=criteria,feather_intensity=intensity,
+                reference_limit=self.wand_reference_limit(),sample_reference=not stroke['started'],feather_sharpness=sharpness)
+            self.refresh_wand_colors()
             stroke['last']=now;stroke['started']=True
-            stroke['last_signature']=(point,mode,tolerance,contiguous,feather,self.doc.revision,id(self.doc.selection))
+            stroke['last_signature']=(*settings,self.doc.revision,id(self.doc.selection))
             if changed:
                 stroke['changed']=True;self.schedule()
                 self.status.set('Bacchetta: trascina per altre aree. Alt/+ aggiunge, Ctrl sottrae; Ctrl+Z annulla il trascinamento.')
@@ -7741,6 +9991,8 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
         try:
             strength=max(1,min(100,int(self.lasso_strength.get())))
             feather=max(0.0,float(self.selection_feather.get())) if self.selection_feather_lasso.get() else 0.0
+            feather_intensity=self.selection_feather_intensity.get() if feather else 100
+            sharpness=self.selection_feather_sharpness.get() if self.selection_feather_lasso.get() else 0
         except (ValueError,tk.TclError):
             self.status.set('Controlla l’intensità e la sfumatura del laccio.');return
         if self.lasso_mode=='subtract' and self.doc.selection is None:
@@ -7759,8 +10011,9 @@ class Studio(AdvancedEditingUI,LayerDocumentsUI,SelectionTransformUI,UpscaleUI,F
             else:
                 patch=polygon.crop(bounds).point(curve)
                 polygon.paste(patch,bounds[:2])
-        if feather>0:
-            polygon,bounds=_feather_mask_patch(polygon,bounds,self.doc.size,feather)
+        if feather>0 or sharpness:
+            polygon,bounds=_feather_mask_patch(polygon,bounds,self.doc.size,feather,feather_intensity,sharpness)
+            if bounds is None:crop_polygon=False
             if not crop_polygon:
                 full_polygon=Image.new('L',self.doc.size,0)
                 if bounds is not None:full_polygon.paste(polygon,bounds[:2])
@@ -7985,7 +10238,9 @@ def main(argv=None):
     from single_instance import InstanceBroker,InstanceForwardError
     broker=InstanceBroker()
     try:
-        primary=broker.start_or_forward(paths,new_document)
+        # A direct executable launch has no paths and opens a separate window;
+        # shell file-open requests carry paths and are sent to the active broker.
+        start_app=broker.start_or_forward(paths,new_document,allow_new_instance=not paths)
     except (InstanceForwardError,OSError) as error:
         broker.close()
         if os.name=='nt':
@@ -7997,13 +10252,27 @@ def main(argv=None):
         else:
             print(error,file=sys.stderr)
         return
-    if not primary:
+    if not start_app:
         return
     localization.install_tk(localization.read_language(user_config_path('language.json')))
     set_windows_app_user_model_id()
     try:
         from drag_drop import create_root,install_drop_targets
-        root=create_root();ui=Studio(root)
+        root=create_root();root.withdraw()
+        try:
+            splash=StartupSplash(root);splash.present()
+        except (OSError,tk.TclError):
+            splash=None
+        if splash is not None:splash.set_status('Preparazione dell’interfaccia…')
+        try:
+            ui=Studio(root)
+        except Exception as error:
+            if splash is not None:splash.close()
+            root.deiconify()
+            messagebox.showerror('Avvio non riuscito',str(error),parent=root)
+            root.destroy()
+            return
+        if splash is not None:splash.set_status('Configurazione dell’applicazione…')
         root.after_idle(lambda:set_windows_taskbar_identity(root))
         def warm_lasso_when_idle():
             if ui.busy:
@@ -8024,25 +10293,47 @@ def main(argv=None):
             ui.status.set('Trascinamento file non disponibile: installa i requisiti del programma.')
         elif open_drop_targets<1 or workspace_drop_targets<1 or canvas_drop_targets<1:
             ui.status.set('Trascinamento parzialmente disponibile: riavvia il programma per registrare tutte le aree.')
-        startup_ready=not bool(paths)
+        startup_ready=False
+
+        def reveal_when_ready():
+            if ui.busy or ui.document_tabs.loading or ui.document_tabs.queue:
+                if splash is not None:splash.set_status('Apertura del documento…')
+                root.after(100,reveal_when_ready)
+                return
+
+            def show_main_window():
+                nonlocal startup_ready
+                startup_ready=True
+                try:
+                    root.deiconify();root.lift();root.focus_force()
+                except tk.TclError:pass
+
+            if splash is not None:splash.finish(show_main_window)
+            else:show_main_window()
+
         if paths:
             # Windows preserves spaces and Unicode in each argv item.
             def open_startup_files():
-                nonlocal startup_ready
                 try:
+                    if splash is not None:splash.set_status('Apertura del documento…')
                     ui.open(paths)
                     if new_document and ui.doc is not None:
                         ui.path=None;ui.document_tabs.flush()
                         item=ui.document_tabs.records[ui.document_tabs.active]
                         item.update(source=None,saved=None,name=ui.doc.layer.name if len(ui.doc.layers)==1 else 'Livelli selezionati')
                         ui.document_tabs.refresh()
+                except Exception as error:
+                    ui.status.set(f'Impossibile aprire il file richiesto: {error}')
                 finally:
-                    startup_ready=True
+                    root.after(100,reveal_when_ready)
             root.after(150,open_startup_files)
         elif '--esempio' in args and (ROOT/'esempio'/'originale.jpg').exists():
             ui.path=ROOT/'esempio'/'originale.jpg';ui.doc=Document.from_owned_image(load_image(ui.path))
             ui.ai_mask=Image.open(ROOT/'esempio'/'maschera.png').convert('L');ui.ai_layer=ui.doc.layer.identity
             ui.auto_selection=True;ui.view.set('Selezione');ui.refresh_layers();root.after(150,ui.fit)
+            root.after(180,reveal_when_ready)
+        else:
+            root.after_idle(reveal_when_ready)
 
         pending_requests=[]
         def poll_open_requests():

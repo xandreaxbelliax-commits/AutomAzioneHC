@@ -4,9 +4,9 @@ import tkinter as tk
 from lasso_modes import is_lasso_tool
 
 
-def constrain_point(anchor,point,step):
+def constrain_point(anchor,point,step,*,minimum=15):
     step=float(step)
-    if not math.isfinite(step) or not 15<=step<=90:raise ValueError('Passo angolare: da 15° a 90°.')
+    if not math.isfinite(step) or not minimum<=step<=90:raise ValueError('Passo angolare: da 15° a 90°.')
     dx,dy=point[0]-anchor[0],point[1]-anchor[1]
     if not dx and not dy:return tuple(anchor)
     angle=math.degrees(math.atan2(dy,dx))%360

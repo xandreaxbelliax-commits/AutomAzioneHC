@@ -55,8 +55,9 @@ def automate_layer(layer,size,engine,settings,initial_selection=None,prepared_ma
             document.resize_selection(-settings['expand'],settings.get('selection_flatten',False))
         elif action=='feather':
             amount=float(str(step.get('amount',1.0)).replace(',','.'))
-            if document.selection is not None and amount>0:
-                document.feather_selection(amount)
+            sharpness=step.get('sharpness',0)
+            if document.selection is not None and (amount>0 or sharpness):
+                document.feather_selection(amount,intensity=step.get('intensity',100),sharpness=sharpness)
         elif action=='repeat_cleanup':
             repeats,amount=cleanup_parameters(dict(cleanup_count=step.get('count',1),cleanup_expand=step.get('amount',.6)))
             for _ in range(repeats):

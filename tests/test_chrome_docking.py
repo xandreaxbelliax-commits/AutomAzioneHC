@@ -294,7 +294,10 @@ class ChromeDockingTests(unittest.TestCase):
             self.assertIsNone(studio.chrome_tab_owners['Strumenti'])
             self.assertGreater(tool_slot.winfo_width(),1)
             panes=list(studio.workspace.panes())
-            self.assertEqual(panes.index(str(tool_slot))+1,panes.index(str(studio.panel_dock_frame)))
+            self.assertLess(panes.index(str(tool_slot)),panes.index(str(studio.panel_dock_frame)))
+            context_rail=str(studio.panel_context_rail)
+            if context_rail in panes:
+                self.assertLess(panes.index(context_rail),panes.index(str(studio.panel_dock_frame)))
             self.assertIs(tool_slot.master,studio.workspace)
             self.assertLessEqual(tools.winfo_rootx()+tools.winfo_width(),
                                  host.winfo_rootx())
@@ -328,7 +331,14 @@ class ChromeDockingTests(unittest.TestCase):
             self.assertTrue(tools.winfo_ismapped())
             self.assertNotIn(str(tool_slot),studio.workspace.panes())
             self.assertFalse(tool_slot.winfo_ismapped())
-            self.assertEqual(len(studio.workspace.panes()),2,'il ripristino non deve lasciare pannelli vuoti')
+            restored_panes=set(studio.workspace.panes())
+            self.assertNotIn(str(studio.panel_dock_slots['sinistra']),restored_panes)
+            self.assertNotIn(str(studio.panel_dock_slots['destra']),restored_panes)
+            self.assertIn(str(studio.workspace_main),restored_panes)
+            self.assertIn(str(studio.panel_dock_frame),restored_panes)
+            self.assertLessEqual(restored_panes,{str(studio.workspace_main),
+                str(studio.panel_dock_frame),str(studio.panel_context_rail)},
+                'il ripristino non deve lasciare slot dock vuoti')
             self.assertTrue(command_bar.winfo_ismapped())
         finally:
             for after_id in root.tk.call('after','info'):

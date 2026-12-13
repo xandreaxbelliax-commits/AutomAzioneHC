@@ -1,20 +1,43 @@
 """Session edit history with restorable states and a modeless history panel."""
+from dataclasses import replace
 import tkinter as tk
 from tkinter import ttk,simpledialog
-from redo import capture, restore
+from redo import capture, restore, clone
 from localization import tr
+
+
+def _layer_history_key(layer):
+    return (layer.identity,id(layer.pixels),layer.name,layer.x,layer.y,
+            layer.visible,layer.opacity,getattr(layer,'blend_mode','normal'),
+            getattr(layer,'lock_pixels',False),getattr(layer,'lock_alpha',False),
+            getattr(layer,'lock_position',False),getattr(layer,'group_id',''),
+            getattr(layer,'group_name',''),getattr(layer,'group_visible',True),
+            getattr(layer,'clipped_to_below',False),
+            tuple(sorted((name,tuple(sorted(config.items())))
+                         for name,config in getattr(layer,'effects',{}).items())))
 
 
 def state_key(app):
     doc=app.doc
     if doc is None:return None
     return (id(doc),doc.size,doc.active,id(doc.selection),
-            tuple((layer.identity,id(layer.pixels),layer.name,layer.x,layer.y,
-                   layer.visible,layer.opacity) for layer in doc.layers),
+            tuple(_layer_history_key(layer) for layer in doc.layers),
             tuple(app.lasso_points),app.lasso_mode if app.lasso_points else None,
             tuple(sorted(getattr(app,'video_enabled',()))),
             tuple(sorted(getattr(app,'video_deleted',()))),
             tuple(sorted(getattr(app,'video_results',{}).items())))
+
+
+def state_key_for_saved(document,saved):
+    layers,active,selection,size,_=saved[2]
+    fields=saved[4]
+    points=tuple(fields.get('lasso_points',()))
+    return (id(document),tuple(size),active,id(selection),
+            tuple(_layer_history_key(layer) for layer in layers),
+            points,fields.get('lasso_mode') if points else None,
+            tuple(sorted(fields.get('video_enabled',()))),
+            tuple(sorted(fields.get('video_deleted',()))),
+            tuple(sorted(fields.get('video_results',{}).items())))
 
 
 def label_for(previous,current,app):
@@ -45,6 +68,8 @@ class EditHistory:
         self.listbox.configure(yscrollcommand=history_scroll.set)
         self.listbox.pack(side='left',fill='both',expand=True);history_scroll.pack(side='right',fill='y')
         self.listbox.bind('<<ListboxSelect>>',self._selected)
+        self.listbox.bind('<Up>',lambda event:self._step(-1))
+        self.listbox.bind('<Down>',lambda event:self._step(1))
         row=ttk.Frame(panel);row.pack(fill='x',pady=4)
         ttk.Button(row,text='↶ Indietro',command=self.app.undo).pack(side='left',expand=True,fill='x')
         ttk.Button(row,text='Avanti ↷',command=self.app.redo).pack(side='left',expand=True,fill='x',padx=(4,0))
@@ -61,7 +86,7 @@ class EditHistory:
         ttk.Button(row,text='Ripristina snapshot',command=self.restore_selected_snapshot).pack(side='left',expand=True,fill='x')
         ttk.Button(row,text='Rinomina',command=self.rename_selected_snapshot).pack(side='left',padx=3)
         ttk.Button(row,text='Elimina',command=self.delete_selected_snapshot).pack(side='left')
-        ttk.Label(panel,text='La cronologia è della sessione: chiudendo il documento si azzera.',
+        ttk.Label(panel,text='La cronologia viene salvata insieme al file di progetto.',
                   wraplength=300).pack(anchor='w',pady=(4,0))
         self.refresh()
 
@@ -107,26 +132,111 @@ class EditHistory:
         self.states=self.states[-150:];self.index=len(self.states)-1
         self.refresh()
 
+    @staticmethod
+    def _copy_saved(saved):
+        def copy_value(value):
+            if isinstance(value,list):return [copy_value(item) for item in value]
+            if isinstance(value,tuple):return tuple(copy_value(item) for item in value)
+            if isinstance(value,dict):return {copy_value(key):copy_value(item) for key,item in value.items()}
+            if isinstance(value,set):return {copy_value(item) for item in value}
+            return value
+        document,revision,state,undo_history,fields=saved
+        layers,active,selection,size,overflow=state
+        copied_state=([replace(layer) for layer in layers],active,selection,tuple(size),copy_value(overflow))
+        copied_history=[]
+        for layers,active,selection,size,overflow in undo_history:
+            copied_history.append((None if layers is None else [replace(layer) for layer in layers],
+                                   active,selection,tuple(size),copy_value(overflow)))
+        return (document,revision,copied_state,copied_history,copy_value(fields))
+
+    def export_data(self):
+        """Return detached history entries for writing alongside the project."""
+        if self.pending is not None:
+            self.app.root.after_cancel(self.pending)
+            self.pending=None;self.pending_lasso=False
+        self.record()
+        return {"index":self.index,
+                "states":[(key,label,self._copy_saved(saved)) for key,label,saved in self.states],
+                "snapshots":[(name,self._copy_saved(saved)) for name,saved in self.snapshots]}
+
+    def load_data(self,data,document,current_fields=None):
+        """Attach archived states to the newly opened document instance."""
+        old_document_id=None
+
+        def rebind(value):
+            if old_document_id and isinstance(value,int) and not isinstance(value,bool) and value==old_document_id:
+                return id(document)
+            if isinstance(value,dict):return {rebind(key):rebind(item) for key,item in value.items()}
+            if isinstance(value,list):return [rebind(item) for item in value]
+            if isinstance(value,tuple):return tuple(rebind(item) for item in value)
+            if isinstance(value,set):return {rebind(item) for item in value}
+            return value
+
+        def materialize(item,is_current=False):
+            nonlocal old_document_id
+            old_document_id=item.get('source_document')
+            state=item['state']
+            layers,active,selection,size,overflow=state
+            if is_current:
+                layers=[replace(layer) for layer in document.layers]
+                active=document.active;selection=document.selection;size=document.size
+                document._selection_overflow=clone(overflow)
+                state=(layers,active,selection,tuple(size),clone(overflow))
+            undo_history=[(None if entry[0] is None else entry[0],entry[1],entry[2],entry[3],entry[4])
+                          for entry in item.get('undo_history',())]
+            if is_current:document.history=list(undo_history)
+            fields=rebind(item.get('fields',{}))
+            if is_current and current_fields is not None:fields=clone(current_fields)
+            saved=(document,item.get('revision',0),state,undo_history,fields)
+            return (state_key_for_saved(document,saved),saved)
+
+        self.states=[]
+        source_states=data.get('states',())
+        index=max(-1,min(int(data.get('index',-1)),len(source_states)-1))
+        for position,item in enumerate(source_states):
+            key,saved=materialize(item.get('saved',{}),position==index)
+            self.states.append((key,tr(item.get('label','Modifica')),saved))
+        self.index=index
+        self.document=document
+        self.app._redo_states=[]
+        self.snapshots=[]
+        for item in data.get('snapshots',()):
+            _,saved=materialize(item.get('saved',{}))
+            self.snapshots.append((str(item.get('name','Snapshot')),saved))
+        self.refresh()
+
     def show(self):
         self.record()
         self.app.select_panel('Storia')
 
     def refresh(self):
         if self.listbox is not None and self.listbox.winfo_exists():
+            scroll=self.listbox.yview()[0]
             self.listbox.delete(0,'end')
             for i,(_,label,_) in enumerate(self.states):
                 self.listbox.insert('end',('▶ ' if i==self.index else '   ')+f'{i+1}. {tr(label)}')
                 if i>self.index:self.listbox.itemconfigure(i,foreground='#888888')
             if self.index>=0:
-                self.listbox.selection_clear(0,'end');self.listbox.selection_set(self.index);self.listbox.see(self.index)
+                self.listbox.selection_clear(0,'end');self.listbox.selection_set(self.index)
+                self.listbox.activate(self.index);self.listbox.selection_anchor(self.index)
+                self.listbox.yview_moveto(scroll);self.listbox.see(self.index)
         if self.snapshot_listbox is not None and self.snapshot_listbox.winfo_exists():
             selected=self.snapshot_listbox.curselection()
             keep=selected[0] if selected else None
             self.snapshot_listbox.delete(0,'end')
             for name,_ in self.snapshots:self.snapshot_listbox.insert('end','📌 '+name)
-            if keep is not None and keep<len(self.snapshots):self.snapshot_listbox.selection_set(keep)
+            if keep is not None and keep<len(self.snapshots):
+                self.snapshot_listbox.selection_set(keep)
+                self.snapshot_listbox.activate(keep);self.snapshot_listbox.selection_anchor(keep)
+                self.snapshot_listbox.see(keep)
+
+    def _step(self,direction):
+        # Rebuilding the list resets Tk's active row. Navigate from the restored state.
+        self.go(self.index+direction)
+        return 'break'
 
     def _selected(self,event):
+        self.listbox.focus_set()
         selected=self.listbox.curselection()
         if selected:self.go(selected[0])
 

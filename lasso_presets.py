@@ -9,6 +9,8 @@ from app_paths import user_config_path
 FIELDS={
  'antialias':('selection_antialias',True,None,None),
  'feather':('selection_feather',0.,0,100),
+ 'feather_intensity':('selection_feather_intensity',100,1,100),
+ 'feather_sharpness':('selection_feather_sharpness',0,0,100),
  'strength':('lasso_strength',100,1,100),
  'angle_step':('lasso_angle_step',45,15,90),
  'radius':('lasso_magnet_radius',12,2,40),

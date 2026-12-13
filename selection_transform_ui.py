@@ -120,6 +120,8 @@ class SelectionTransformUI:
             self.cancel_free_transform(redraw=False)
         if not self.selected_layer_indices():
             self.status.set('Seleziona un livello da trasformare.'); return
+        if self.doc.layer.lock_pixels or self.doc.layer.lock_alpha or self.doc.layer.lock_position:
+            self.status.set(f'Il livello «{self.doc.layer.name}» è bloccato per la trasformazione.');return
         self.sync_independent_selection()
         mask = self.adjusted_ai() if self.auto_selection and self.ai_mask is not None and self.ai_layer == self.doc.layer.identity else self.doc.selection
         try: source = prepare_transform(self.doc.layer, mask)
@@ -196,7 +198,8 @@ class SelectionTransformUI:
         right=max(left,min(self.doc.size[0],int(box[2])));bottom=max(top,min(self.doc.size[1],int(box[3])))
         if right<=left or bottom<=top:return None
         box=(left,top,right,bottom);region_size=(right-left,bottom-top)
-        screen_preview=(display_size is not None and not self.preview_selection.get() and
+        advanced_layers=self.doc._has_advanced_layers()
+        screen_preview=(display_size is not None and not advanced_layers and not self.preview_selection.get() and
                         region_size[0]*region_size[1]<=FREE_TRANSFORM_PREVIEW_CACHE_MAX_PIXELS)
         preview_scale=None
         if screen_preview:
@@ -221,6 +224,13 @@ class SelectionTransformUI:
         only_selected=bool(self.only_selected.get())
         selected_ids=tuple(sorted(self.selected_layer_ids)) if only_selected else ()
         candidate=result[0]
+        if advanced_layers:
+            snapshot=self.doc.snapshot_for_composition()
+            selected=set(selected_ids)
+            snapshot.layers=[candidate if layer.identity==state['identity'] else layer
+                             for layer in snapshot.layers
+                             if not only_selected or layer.identity in selected]
+            return snapshot._composite_advanced(box),(left,top)
         if screen_preview:
             output_size=tuple(max(1,int(value)) for value in display_size)
             def composite_mapped(target,pixels,bounds,opacity=100):

@@ -2,6 +2,13 @@
 
 [Italian](CHANGELOG.md) · [English](CHANGELOG_EN.md)
 
+## 0.1.18 · 13 dicembre 2026 · candidata
+
+- Completate le traduzioni delle etichette statiche di strumenti, pennelli, selezione, bacchetta, video, finestre e messaggi in tutte le 11 lingue; aggiunto un test che controlla la copertura dei cataloghi.
+- Aggiunte libreria pennelli, preset importabili e modificabili, pennelli componibili, dinamiche, combinazioni colore, gradienti e stabilizzazione del tratto.
+- Aggiunti stili livello copiabili, archivio cronologia nel progetto, gradienti per il riempimento, formati di esportazione aggiuntivi e miglioramenti a Marionetta e pannelli.
+- Questa candidata non è una release pubblica: attendere la prova manuale dell’installer prima di pubblicarla.
+
 ## 0.1.17 · 4 dicembre 2026
 
 - Completate le traduzioni residue: finestra Dona, tooltip, descrizioni dei componenti, menu contestuali e barra compatta.

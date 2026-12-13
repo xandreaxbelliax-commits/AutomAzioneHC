@@ -62,6 +62,13 @@ def check(stop):
 
 _PERCENT_RE=re.compile(r'(?<![\d.])(\d{1,3}(?:\.\d+)?)\s*%')
 _FRACTION_RE=re.compile(r'IA:\s*(\d+)\s*/\s*(\d+)\s*porzioni',re.IGNORECASE)
+_VULKAN_PROGRESS=re.compile(rb'(?:^|[\r\n])[ \t]*(\d{1,3}(?:[.,]\d+)?)%[ \t]*(?=[\r\n]|$)')
+
+def vulkan_progress(data,previous):
+    for match in _VULKAN_PROGRESS.finditer(data):
+        value=float(match[1].replace(b',',b'.'))
+        if previous<value<=100:previous=value
+    return previous
 
 def parse_progress_percent(text):
     """Return a reported 0..100 progress value, or None when unavailable."""
@@ -147,21 +154,25 @@ def upscale(image,model_name,factor,stop,progress=lambda s:None,tile=96,device='
                 check(stop);dst=Path(tmp)/f'output{number}.png'
                 pass_prefix=number/len(passes)*100
                 pass_span=100/len(passes)
-                progress(f'Vulkan: passaggio {number+1}/{len(passes)}')
+                progress(f'Vulkan: {pass_prefix:.1f}% • passaggio {number+1}/{len(passes)}')
                 args=[str(exe),'-i',str(src),'-o',str(dst),'-s',str(scale),'-t',str(tile),'-j','1:1:1','-f','png']
                 args+=['-m',str(folder/'models'),'-n',model]
-                with (Path(tmp)/'log.txt').open('w+',encoding='utf-8') as log:
+                # The child owns the write cursor. Seeking on it can overwrite progress lines.
+                log_path=Path(tmp)/'log.txt'
+                with log_path.open('wb') as log,log_path.open('rb') as reader:
+                    last=0.0
                     process=subprocess.Popen(args,stdout=log,stderr=log,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
                     try:
                         while process.poll() is None:
                             check(stop)
-                            log.flush();log.seek(0);log_text=log.read()
-                            reported=parse_progress_percent(log_text)
-                            if reported is not None:
+                            reader.seek(0)
+                            reported=vulkan_progress(reader.read(),last)
+                            if reported>last:
+                                last=reported
                                 progress(f'Vulkan: {pass_prefix+reported*pass_span/100:.1f}% • passaggio {number+1}/{len(passes)}')
                             time.sleep(.2)
                         if process.returncode or not dst.exists():
-                            log.seek(0);raise RuntimeError('Il motore Vulkan non riesce a elaborare l’immagine. Controlla il driver GPU oppure scegli un modello SPAN/RealPLKSR/HAT.\n'+log.read()[-1000:])
+                            reader.seek(0);raise RuntimeError('Il motore Vulkan non riesce a elaborare l’immagine. Controlla il driver GPU oppure scegli un modello SPAN/RealPLKSR/HAT.\n'+reader.read()[-1000:].decode(errors='replace'))
                     finally:
                         if process.poll() is None:process.terminate();process.wait()
                 src=dst

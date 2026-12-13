@@ -5,6 +5,7 @@ import subprocess,sys,uuid
 import tkinter as tk
 from editor import Document,MAX_PIXELS
 from app_paths import cache_dir
+from localization import tr
 
 LAYER_TRANSFORM_COMMANDS=[('Rifletti orizzontale','flip_horizontal'),('Rifletti verticale','flip_vertical'),
                           ('Ruota 90° orario','rotate_cw'),('Ruota 90° antiorario','rotate_ccw')]
@@ -35,26 +36,66 @@ def document_from_layers(document,indices,masks):
     return result
 
 class LayerDocumentsUI:
-    def layer_context_menu(self,event):
+    def layer_context_menu(self,event,identity_override=None,video_indices=None):
         if self.doc is None or self.busy:return 'break'
-        row=self.layer_list.nearest(event.y);box=self.layer_list.bbox(row)
-        if box is None or not box[1]<=event.y<box[1]+box[3] or row>=len(self.layer_rows):return 'break'
-        identity=self.doc.layers[self.layer_rows[row]].identity
+        if identity_override is None:
+            row=self.layer_list.nearest(event.y);box=self.layer_list.bbox(row)
+            if box is None or not box[1]<=event.y<box[1]+box[3] or row>=len(self.layer_rows):return 'break'
+            identity=self.doc.layers[self.layer_rows[row]].identity
+        else:
+            identity=str(identity_override)
+            layer_index=next((index for index,layer in enumerate(self.doc.layers)
+                              if layer.identity==identity),None)
+            if layer_index is None:return 'break'
+            try:row=self.layer_rows.index(layer_index)
+            except ValueError:return 'break'
         self.sync_independent_selection()
         if identity not in self.selected_layer_ids:self.selected_layer_ids={identity}
         self.doc.active=self.layer_rows[row];self.layers_deselected=False
         self.sync_independent_selection();self.refresh_layer_selection();self.render()
         indices=self.selected_layer_indices()
-        selected_count=len(indices)
+        video_indices=tuple(sorted(set(video_indices))) if video_indices is not None else None
+        selected_count=len(video_indices) if video_indices is not None else len(indices)
         menu=tk.Menu(self.root,tearoff=False)
-        menu.add_command(label='Apri in una nuova scheda',command=self.open_layers_in_tab)
-        menu.add_separator()
-        menu.add_command(label='Rinomina livello attivo',command=self.rename_layer)
+        if video_indices is None:
+            menu.add_command(label='Apri in una nuova scheda',command=self.open_layers_in_tab)
+            menu.add_command(label=tr('Opzioni livello…'),command=self.open_layer_styles_panel)
+            menu.add_command(label=tr('Copia stili livello'),command=self.copy_layer_styles)
+            menu.add_command(label=tr('Incolla stili livello'),command=self.paste_layer_styles,
+                             state='normal' if getattr(self,'layer_style_clipboard',None) is not None else 'disabled')
+            menu.add_command(label=tr('Rimuovi stili livello'),command=self.clear_selected_layer_styles,
+                             state='normal' if any(getattr(layer,'effects',{}) for layer in self.doc.layers
+                                                   if layer.identity in self.selected_layer_ids) else 'disabled')
+            menu.add_separator()
+            menu.add_command(label='Rinomina livello attivo',command=self.rename_layer)
+        else:
+            menu.add_command(label='Apri i frame selezionati come livelli',
+                             command=lambda:self.open_video_frames_as_layers(video_indices))
+            menu.add_command(label='Copia frame selezionati',command=self.copy_layers)
+            menu.add_command(label='Duplica frame selezionati',command=self.duplicate_video_frames)
+            menu.add_command(label='Attiva/disattiva frame selezionati',command=self.toggle_video_selected)
+            menu.add_command(label='Elimina frame selezionati',command=self.delete_video_selected)
+            menu.add_separator()
         transform_menu=tk.Menu(menu,tearoff=False)
         for label,operation in LAYER_TRANSFORM_COMMANDS:
             transform_menu.add_command(label=label,command=lambda value=operation:self.transform_layers(value))
-        menu.add_cascade(label='Trasforma livelli selezionati',menu=transform_menu)
-        if selected_count>1:
+        menu.add_cascade(label='Trasforma frame selezionati' if video_indices is not None else
+                         'Trasforma livelli selezionati',menu=transform_menu)
+        if video_indices is not None:
+            if selected_count>1:
+                menu.add_command(label='Unisci i frame selezionati in una nuova scheda',
+                                 command=lambda:self.open_video_frames_as_layers(video_indices,merge=True))
+            else:
+                row=self.video_row_by_index.get(video_indices[0])
+                if row is not None and row>0:
+                    menu.add_command(label='Unisci con il frame precedente in una nuova scheda',
+                        command=lambda:self.open_video_frames_as_layers(
+                            (self.video_rows[row-1],video_indices[0]),merge=True))
+                if row is not None and row+1<len(self.video_rows):
+                    menu.add_command(label='Unisci con il frame successivo in una nuova scheda',
+                        command=lambda:self.open_video_frames_as_layers(
+                            (video_indices[0],self.video_rows[row+1]),merge=True))
+        elif selected_count>1:
             menu.add_command(label='Unisci livelli selezionati',command=self.merge_selected)
         elif selected_count==1:
             layer_index=indices[0]
@@ -62,7 +103,8 @@ class LayerDocumentsUI:
                              state='normal' if layer_index<len(self.doc.layers)-1 else 'disabled')
             menu.add_command(label='Unisci al livello sotto',command=self.merge_down,
                              state='normal' if layer_index>0 else 'disabled')
-        menu.add_separator();menu.add_command(label='Duplica livello/i',command=self.duplicate_layer)
+        if video_indices is None:
+            menu.add_separator();menu.add_command(label='Duplica livello/i',command=self.duplicate_layer)
         if hasattr(self,'layer_popup'):self.layer_popup.destroy()
         self.layer_popup=menu
         try:menu.tk_popup(event.x_root,event.y_root)

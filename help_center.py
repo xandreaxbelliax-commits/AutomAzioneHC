@@ -7,6 +7,7 @@ import localization
 from lasso_modes import LASSO_SHARED_TOOL, LASSO_INDEPENDENT_TOOL
 from wand_modes import WAND_SHARED_TOOL, WAND_INDEPENDENT_TOOL
 from tool_icons import COLOR_INTENSITY_TOOL, TOOLS
+from shortcuts import REFERENCE_ACTIONS
 
 
 # Keep this registry aligned with tool_icons.TOOLS and the controls in app.py.
@@ -80,13 +81,13 @@ TOOL_GUIDE = {
     "Pennello": (
         "Dipinge sul livello attivo usando il colore di primo piano.",
         "Trascina sulla tela. Alt temporaneo campiona un colore sotto il puntatore. Una selezione limita la pennellata alla sua area; Ctrl+Z annulla un intero tratto.",
-        "Proprietà → Colore e pennello: raggio, punta rotonda/quadrata/diamante, opacità, bordo netto o graduale, durezza, flusso e spaziatura. I preset del pennello sono indipendenti dagli altri strumenti.",
+        "Il pannello Opzioni strumento si apre quando selezioni l’icona Pennello. In Strumento → Pennello e gomma, scheda Impostazioni pennello, trovi il tipo rapido (morbido, duro, Matita, Aerografo, Pennino calligrafico, Quadrato netto), punta, dimensione, opacità, bordo, durezza, flusso, spaziatura e stabilizzazione del tratto (0–100). La scheda Pennelli mostra anteprime dei tipi e i preset personalizzati.",
         "Nessun modello AI richiesto.",
     ),
     "Gomma": (
         "Riduce o rimuove la trasparenza dei pixel sul livello attivo.",
         "Trascina per cancellare. La selezione limita i pixel modificati; Ctrl+Z annulla un tratto.",
-        "Proprietà → Colore e pennello: raggio, forma, opacità, bordo netto o graduale, durezza, flusso e spaziatura. Le impostazioni e i preset sono indipendenti dal Pennello.",
+        "Pennello e gomma usano lo stesso pannello. Nella scheda Impostazioni pennello trovi forma, dimensione, opacità, bordo, durezza, flusso, spaziatura e stabilizzazione del tratto (0–100); la scheda Pennelli contiene i tipi rapidi con anteprima e i preset personalizzati.",
         "Nessun modello AI richiesto.",
     ),
     "Riempi": (
@@ -211,9 +212,11 @@ def _scrollable_text(parent):
 
 
 class HelpCenter:
-    def __init__(self, root, open_palette):
+    def __init__(self, root, open_palette, edit_shortcuts=None, shortcut_values=None):
         self.root = root
         self.open_palette = open_palette
+        self.edit_shortcuts = edit_shortcuts
+        self.shortcut_values = shortcut_values or (lambda: {})
         self.window = None
         self.tool_records = []
         self.shortcut_records = []
@@ -298,7 +301,11 @@ class HelpCenter:
 
     def _build_shortcuts(self):
         tab = self.shortcut_tab
-        ttk.Label(tab, text=localization.tr("Cerca tasto, comando o percorso nel menu")).pack(anchor="w")
+        header=ttk.Frame(tab);header.pack(fill="x")
+        ttk.Label(header, text=localization.tr("Cerca tasto, comando o percorso nel menu")).pack(side="left",anchor="w")
+        if self.edit_shortcuts is not None:
+            ttk.Button(header,text="Modifica i comandi rapidi…",
+                       command=self.edit_shortcuts).pack(side="right",padx=(8,0))
         query = tk.StringVar(master=tab)
         self.shortcut_query = query
         search = ttk.Entry(tab, textvariable=query)
@@ -340,6 +347,10 @@ class HelpCenter:
     def _localize_shortcut_records(self):
         localized = []
         for key, label, path, detail in self.shortcut_sources:
+            action=REFERENCE_ACTIONS.get(label)
+            shortcut_values=getattr(self,'shortcut_values',None)
+            if action and callable(shortcut_values):
+                key=shortcut_values().get(action,key)
             translated_path = " → ".join(localization.tr(part.strip()) for part in path.split("→"))
             localized.append({
                 "category": localization.tr("Tasti"), "shortcut": key,

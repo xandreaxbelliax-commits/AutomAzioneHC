@@ -11,6 +11,42 @@ from editor import Document
 
 
 class DenseSelectionOutlineVectorTests(unittest.TestCase):
+    def test_high_zoom_outline_keeps_contrasting_phases_without_changing_mask(self):
+        root = tk.Tk()
+        root.geometry('1200x800')
+        root.attributes('-alpha', 0.0)
+        studio = Studio(root)
+        try:
+            size = (96, 80)
+            document = Document(Image.new('RGBA', size, 'white'))
+            selection = Image.new('L', size, 0)
+            ImageDraw.Draw(selection).ellipse((12, 10, 78, 70), fill=255)
+            original_mask = selection.tobytes()
+            document.selection = selection
+            document.selection_revision = 1
+
+            studio.doc = document
+            studio.preview_selection.set(False)
+            studio.show_delete_area.set(False)
+            studio.scale = 16.0
+            studio.ox = studio.oy = 0
+            studio.selection_outline_cache = []
+            studio.selection_vector_cache = None
+            studio.canvas.delete('selection_outline')
+
+            studio.draw_selection_outline((0, 0, *size), (size[0] * 16, size[1] * 16), place=True)
+            root.update_idletasks()
+
+            self.assertTrue(studio.ants_vector_mode)
+            self.assertEqual(document.selection.tobytes(), original_mask)
+            white, black = studio.ants_vector_items[0]
+            self.assertEqual(studio.canvas.itemcget(white, 'fill'), 'white')
+            self.assertEqual(studio.canvas.itemcget(black, 'fill'), 'black')
+            self.assertTrue(studio.canvas.itemcget(white, 'dash'))
+            self.assertTrue(studio.canvas.itemcget(black, 'dash'))
+        finally:
+            root.destroy()
+
     def test_two_by_two_island_does_not_force_raster_fallback(self):
         import cv2
 

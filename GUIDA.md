@@ -34,8 +34,10 @@ finiscono fuori tela restano nel livello e nel progetto `.aahc`; **Ctrl+Z** annu
   vincola l'asse; Ctrl+Alt+Shift su un angolo muove simmetricamente quello opposto.
   Senza Ctrl, Shift continua a invertire il vincolo delle proporzioni. Invio applica.
 - **Marionetta**: clicca per inserire perni, trascina quelli mobili e lascia fermi
-  gli altri per ancorare le parti. Alt+clic elimina un perno. **Anteprima** calcola
-  la deformazione; **Applica** la conferma, **Annulla** ripristina l'originale.
+  gli altri per ancorare le parti. Alt vicino a un perno mostra il controllo
+  di rotazione. Canc elimina il perno selezionato. L'anteprima è automatica.
+  Per confermare usa **Applica** nel pannello Strumento oppure premi **Invio**
+  con la tela attiva. **Esc** annulla. Dopo la conferma puoi usare **Ctrl+Z**.
   Fino a 64 perni. È una deformazione locale a perni con contorno ancorato e
   dimensioni del livello conservate: non include mesh ARAP, profondità dei perni
   o gestione degli incroci della marionetta Adobe. Fuori dalla selezione i pixel
@@ -387,7 +389,7 @@ Imposta il numero di pixel nel controllo della selezione, poi premi **Espandi se
 
 Gli appunti sono interni ad AutomAzioneHC: non permettono l’incolla diretto da o verso altri programmi. I livelli in alto nell’elenco coprono quelli sotto; puoi crearli, rinominarli, spostarli nell’ordine, nasconderli o eliminarli. Se cancelli da un livello superiore, può apparire il contenuto di un livello inferiore: per ottenere trasparenza, nascondi o cancella anche quel contenuto.
 
-**Salva progetto** crea un file `.aahc` con pixel modificati, livelli, posizioni, visibilità e selezione. Riaprilo con **Apri** per continuare. I progetti `.scontorno` precedenti restano apribili. È il formato di questo programma, non PSD. Il PNG esportato unisce i livelli visibili; per esportarne uno solo, nascondi gli altri. Cronologia e appunti non vengono salvati nel progetto.
+**Salva progetto** crea un file `.aahc` con pixel modificati, livelli, posizioni, visibilità e selezione. Riaprilo con **Apri** per continuare. I progetti `.scontorno` precedenti restano apribili. È il formato nativo del programma. I formati di immagine esportati uniscono i livelli visibili; per esportarne uno solo, nascondi gli altri. Cronologia e appunti non vengono salvati nel progetto.
 
 ## Navigazione e controllo
 
@@ -450,9 +452,9 @@ Seleziona il livello da correggere e i pixel da ricolorare. Premi **Prendi color
 
 Il pulsante **Luminosità / contrasto / colore…** nella barra laterale apre un pannello con Luminosità, Contrasto, Vividezza e tre bilanciamenti Ciano–Rosso, Magenta–Verde e Giallo–Blu. I valori partono da zero. **Anteprima** mostra le regolazioni senza modificare il documento; **Applica** le registra sul livello attivo, **Annulla** chiude senza applicare e **Azzera** riporta i controlli a zero. Dopo aver applicato puoi usare Ctrl+Z. La trasparenza rimane invariata. Se esiste una selezione, si corregge soltanto quella zona; altrimenti tutto il livello. Deseleziona per vedere i colori senza il verde. Il bilanciamento colore regola i canali sull'intero intervallo tonale; non replica tutti i controlli di Photoshop per ombre, mezzitoni e luci.
 
-Nel pannello **COLORE E PENNELLO** scegli un campione della palette o premi **Colore…** per il selettore di colori personalizzati. Usa **Pennello** per dipingere sul livello attivo. Puoi dipingere anche su un livello vuoto.
+Nel pannello **Colore** a sinistra scegli il colore di primo piano oppure premi **Colore…**. Selezionando **Pennello** si apre il pannello **Strumento** accanto a **Livelli/Video**; il pulsante verticale delle opzioni, posto a sinistra di **Livelli/Video**, mostra l'icona dello strumento attivo e riporta ai suoi controlli. Puoi dipingere anche su un livello vuoto.
 
-**Pennello**, **Gomma** e **Timbro clone** hanno impostazioni indipendenti. Scegli una punta **Rotonda**, **Quadrata** o **Diamante**. Nel riquadro **Preset pennello / gomma / clone** scegli un preset per caricarlo sullo strumento selezionato; inserisci un nome per salvarne uno nuovo. **Default** è protetto, gli altri preset si possono aggiornare o eliminare. Con **Netto** il bordo è secco; **Graduale** lo sfuma, regolando la **Durezza**: valori bassi danno una transizione ampia, valori alti un centro più netto. **Opacità** controlla l'effetto complessivo del tratto; **Flusso** controlla l'accumulo dei singoli passaggi; con la Gomma il risultato riduce l'alpha. La **Spaziatura** da 1 a 200% crea impronte separate in base al diametro; a 0 resta attivo il comportamento precedente. Trascinamenti eccezionalmente lunghi adattano la spaziatura per limitare il lavoro e mantenere la fluidità. Se c'è una selezione gli strumenti agiscono solo al suo interno. Ogni trascinamento si annulla con un solo Ctrl+Z. Scorri la barra laterale per raggiungere questi controlli.
+**Pennello**, **Gomma** e **Timbro clone** hanno impostazioni indipendenti. In **Strumento → Pennello e gomma → Impostazioni pennello** scegli tipo rapido (morbido, duro, Matita, Aerografo, Pennino calligrafico o Quadrato netto), punta, dimensione, opacità, bordo, durezza, flusso e spaziatura. **Pennelli** mostra le anteprime dei tipi rapidi e i preset personalizzati: seleziona un preset per applicarlo allo strumento attivo, scrivi un nome per salvarne uno nuovo. **Default** è protetto; gli altri preset si possono aggiornare o eliminare. Con **Netto** il bordo è secco; **Graduale** lo sfuma. Flusso e spaziatura controllano l'accumulo dei tratti; la Gomma riduce l'alpha. Se c'è una selezione gli strumenti agiscono solo al suo interno. Ogni trascinamento si annulla con un solo Ctrl+Z.
 
 ## Cursore del pennello e Intervallo colori
 

@@ -2,28 +2,31 @@
 import json, zipfile, uuid, os, tempfile
 from pathlib import Path
 
-def _write_session(document,path,settings,state,excluded=()):
+def _write_session(document,path,settings,state,edit_history=None,excluded=()):
     document.save(path,settings)
-    if state is None: return
-    state=dict(state);info=dict(state['info']);folder=Path(info['folder']);files=[]
     with zipfile.ZipFile(path,'a',zipfile.ZIP_DEFLATED) as z:
-        for source in list(folder.glob('frame_*.png'))+list(folder.glob('thumb_*.jpg'))+list((folder/'edits').glob('*.scontorno')):
-            if source.resolve() in excluded: continue
-            relative=source.relative_to(folder).as_posix();name='video/cache/'+relative
-            z.write(source,name);files.append((name,relative))
-        results={};state['result_modes']={str(i):'processed_'+Path(p).parent.name[-8:] for i,p in state['results'].items()}
-        for index,source in state['results'].items():
-            name=f'video/results/{int(index):08d}.png';z.write(source,name);results[str(index)]=name
-        info.pop('folder',None);state.update(info=info,results=results,files=files)
-        z.writestr('video/session.json',json.dumps(state,ensure_ascii=False))
+        if state is not None:
+            state=dict(state);info=dict(state['info']);folder=Path(info['folder']);files=[]
+            for source in list(folder.glob('frame_*.png'))+list(folder.glob('thumb_*.jpg'))+list((folder/'edits').glob('*.scontorno')):
+                if source.resolve() in excluded: continue
+                relative=source.relative_to(folder).as_posix();name='video/cache/'+relative
+                z.write(source,name);files.append((name,relative))
+            results={};state['result_modes']={str(i):'processed_'+Path(p).parent.name[-8:] for i,p in state['results'].items()}
+            for index,source in state['results'].items():
+                name=f'video/results/{int(index):08d}.png';z.write(source,name);results[str(index)]=name
+            info.pop('folder',None);state.update(info=info,results=results,files=files)
+            z.writestr('video/session.json',json.dumps(state,ensure_ascii=False))
+        if edit_history:
+            from history_archive import write_edit_history
+            write_edit_history(z,document,edit_history)
 
-def save_session(document,path,settings,state):
+def save_session(document,path,settings,state,edit_history=None):
     destination=Path(path).resolve()
     created=not destination.exists()
     descriptor,tempname=tempfile.mkstemp(prefix='.'+destination.stem+'_',suffix='.tmp',dir=destination.parent)
     os.close(descriptor);temporary=Path(tempname)
     try:
-        _write_session(document,temporary,settings,state,(destination,temporary.resolve()))
+        _write_session(document,temporary,settings,state,edit_history,(destination,temporary.resolve()))
         with zipfile.ZipFile(temporary) as archive:
             if archive.testzip() is not None: raise ValueError('Archivio del progetto incompleto.')
             json.loads(archive.read('project.json'))

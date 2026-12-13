@@ -7,26 +7,32 @@ import colorsys
 import tkinter as tk
 from tkinter import ttk
 import numpy as np
-from PIL import Image,ImageChops,ImageTk
+from PIL import Image,ImageChops,ImageOps,ImageTk
+from editor import brush_coverage,calligraphic_tip_coverage
+import localization
 from input_modifiers import ALT_MASK
 from color_picker import hsv_color_plane,hue_strip
 from puppet_mesh import (IdentityWarpMap, apply_rotation_chain, clip_mesh_segments_to_alpha,
-                         make_warp_map, mesh_segments)
+                         warp_cancel_event, check_warp_cancelled, CancelledError,
+                         default_puppet_rotation_radius, make_warp_map, mesh_segments)
 from liquify import LiquifyField, blend_liquify_selection
 
-def pin_warp(image,pins,destinations,strength=1,rotations=()):
+def pin_warp(image,pins,destinations,strength=1,rotations=(),max_cells=20):
     import cv2
     w,h=image.size
-    warp_map=make_warp_map(image.size,pins,destinations,strength,rotations)
+    alpha=np.asarray(image.convert('RGBA').getchannel('A'),dtype=np.uint8)
+    warp_map=make_warp_map(image.size,pins,destinations,strength,rotations,
+                           alpha_mask=alpha,max_cells=max_cells)
     if isinstance(warp_map,IdentityWarpMap):return image.copy()
     return _render_pin_warp(image,warp_map)
 
 def _render_pin_warp(image,warp_map,max_workers=None):
     import cv2
     w,h=image.size
-    rgba=np.asarray(image.convert('RGBA'),dtype=np.float32)/255
-    rgba[:,:,:3]*=rgba[:,:,3:4]
-    result=np.empty_like(rgba)
+    rgba_image=image.convert('RGBA')
+    source=np.asarray(rgba_image,dtype=np.float32)/255.0
+    source[:,:,:3]*=source[:,:,3:4]
+    result=np.empty((h,w,4),dtype=np.uint8)
     chunk_rows=128 if max(w,h)<=512 else 64
     rows=range(0,h,chunk_rows)
     if max_workers is None:
@@ -37,10 +43,23 @@ def _render_pin_warp(image,warp_map,max_workers=None):
             workers=min(4,os.cpu_count() or 1,len(rows))
     else:workers=max(1,min(int(max_workers),len(rows)))
 
+    cancel_event=warp_cancel_event.get()
     def render_rows(top):
-        yy,xx=np.mgrid[top:min(h,top+chunk_rows),:w];points=np.column_stack((xx.ravel(),yy.ravel()))
-        mapping=warp_map.destination_to_source(points).reshape((*xx.shape,2)).astype(np.float32)
-        result[top:top+len(xx)]=cv2.remap(rgba,mapping[:,:,0],mapping[:,:,1],cv2.INTER_LINEAR,borderMode=cv2.BORDER_CONSTANT)
+        if cancel_event is not None and cancel_event.is_set():raise CancelledError()
+        bottom=min(h,top+chunk_rows);row_count=bottom-top
+        grid_mapper=getattr(warp_map,'destination_grid_to_source',None)
+        if callable(grid_mapper):
+            mapping=grid_mapper(0,top,w,row_count).astype(np.float32,copy=False)
+        else:
+            yy,xx=np.mgrid[top:bottom,:w];points=np.column_stack((xx.ravel(),yy.ravel()))
+            mapping=warp_map.destination_to_source(points).reshape((*xx.shape,2)).astype(np.float32)
+        warped=cv2.remap(source,mapping[:,:,0],mapping[:,:,1],cv2.INTER_LINEAR,borderMode=cv2.BORDER_CONSTANT)
+        alpha=warped[:,:,3:4]
+        np.divide(warped[:,:,:3],alpha,out=warped[:,:,:3],where=alpha>1e-6)
+        np.clip(warped,0.0,1.0,out=warped)
+        warped*=255.0
+        np.rint(warped,out=warped)
+        result[top:bottom]=warped.astype(np.uint8)
 
     if workers>1:
         from concurrent.futures import ThreadPoolExecutor
@@ -48,11 +67,30 @@ def _render_pin_warp(image,warp_map,max_workers=None):
             for _ in pool.map(render_rows,rows):pass
     else:
         for top in rows:render_rows(top)
-    alpha=result[:,:,3:4];result[:,:,:3]=np.divide(result[:,:,:3],alpha,out=np.zeros_like(result[:,:,:3]),where=alpha>1e-6)
-    return Image.fromarray(np.rint(np.clip(result,0,1)*255).astype('uint8'))
+    if hasattr(warp_map,'pin_rotations') and hasattr(warp_map,'pin_sources'):
+        # A silhouette mesh can omit fine alpha fringes. Keep disconnected
+        # stationary artwork verbatim, including isolated single pixels.
+        moving=(np.linalg.norm(warp_map.pin_targets-warp_map.pin_sources,axis=1)>1e-8) | (np.abs(warp_map.pin_rotations)>1e-8)
+        if moving.any():
+            original=np.asarray(rgba_image)
+            mask=cv2.dilate((original[:,:,3]>0).astype(np.uint8),np.ones((7,7),np.uint8))
+            count,labels=cv2.connectedComponents(mask)
+            xy=np.rint(warp_map.pin_sources[moving]).astype(int)
+            groups=labels[xy[:,1].clip(0,h-1),xy[:,0].clip(0,w-1)]
+            if 0 not in groups and len(set(groups))<count-1:
+                fixed=np.ones(count,dtype=bool)
+                fixed[groups]=False;fixed[0]=False
+                keep=fixed[labels]
+                # Preserve overlap where moving triangles land on fixed art.
+                centers=np.rint(warp_map.source_vertices[warp_map.triangles_array].mean(axis=1)).astype(int)
+                displaced=~fixed[labels[centers[:,1].clip(0,h-1),centers[:,0].clip(0,w-1)]]
+                ids=warp_map._target_triangle_map
+                keep &= (ids<0) | ~displaced[ids]
+                result[keep]=original[keep]
+    return Image.fromarray(result)
 
 def pin_warp_preview(image,pins,destinations,max_side=384,strength=1,include_map=False,rotations=(),
-                     source_proxy=None,upscale=True):
+                     source_proxy=None,upscale=True,max_cells=20,previous_map=None):
     """Warp a cached small proxy; full-resolution rendering is reserved for Apply."""
     width,height=image.size;max_side=max(1,int(max_side))
     ratio=min(1.0,max_side/max(width,height))
@@ -71,11 +109,14 @@ def pin_warp_preview(image,pins,destinations,max_side=384,strength=1,include_map
             pivot,angle=operation['pivot'],operation['angle']
             proxy_rotations.append(dict(pivot=(pivot[0]*sx,pivot[1]*sy),angle=angle,
                                         radius=(operation.get('radius')*math.sqrt(sx*sy)
-                                                if operation.get('radius') is not None else None)))
+                                                if operation.get('radius') is not None else None),
+                                        pin_index=operation.get('pin_index')))
         else:
             pivot,angle=operation
             proxy_rotations.append(((pivot[0]*sx,pivot[1]*sy),angle))
-    warp_map=make_warp_map(proxy_size,proxy_pins,proxy_destinations,strength,proxy_rotations)
+    alpha=np.asarray(source.getchannel('A'),dtype=np.uint8)
+    warp_map=make_warp_map(proxy_size,proxy_pins,proxy_destinations,strength,proxy_rotations,
+                           alpha_mask=alpha,max_cells=max_cells,previous_map=previous_map)
     if isinstance(warp_map,IdentityWarpMap):
         result=source.copy() if not upscale or source.size==image.size else source.resize(image.size,Image.Resampling.BICUBIC)
         if include_map:return result,source,warp_map,proxy_size
@@ -87,14 +128,21 @@ def pin_warp_preview(image,pins,destinations,max_side=384,strength=1,include_map
     return result,warped
 
 def clone_dab(target,source,point,source_point,radius,opacity,hardness,selection=None,mode='Normale',tip='Rotonda',flow=100,
-              rotation=0,flip_horizontal=False,flip_vertical=False,in_place=False):
-    x,y=point;r=max(1,int(radius));box=(max(0,int(x)-r),max(0,int(y)-r),min(target.width,int(x)+r+1),min(target.height,int(y)+r+1))
+              rotation=0,flip_horizontal=False,flip_vertical=False,in_place=False,
+              scale_x=1.0,scale_y=1.0,invert=False):
+    x,y=point;r=max(0.5,float(radius));box=(max(0,math.floor(x-r-1)),max(0,math.floor(y-r-1)),min(target.width,math.ceil(x+r+2)),min(target.height,math.ceil(y+r+2)))
     if box[2]<=box[0] or box[3]<=box[1]:return target
     yy,xx=np.mgrid[box[1]:box[3],box[0]:box[2]]
     if tip=='Quadrata':distance=np.maximum(np.abs(xx-x),np.abs(yy-y))/r
     elif tip=='Diamante':distance=(np.abs(xx-x)+np.abs(yy-y))/r
+    elif tip=='Calligrafica':
+        diagonal=math.sqrt(.5)
+        major=(xx-x+yy-y)*diagonal
+        minor=(-xx+x+yy-y)*diagonal
+        coverage=calligraphic_tip_coverage(major,minor,r,hardness)
     else:distance=np.hypot(xx-x,yy-y)/r
-    hard=min(.9999,max(0,hardness/100));weight=np.clip((1-distance)/(1-hard),0,1)*opacity/100*max(0,min(100,float(flow)))/100
+    if tip!='Calligrafica':coverage=brush_coverage(distance,r,hardness)
+    weight=coverage*opacity/100*max(0,min(100,float(flow)))/100
     if selection is not None:weight*=np.asarray(selection.crop(box))/255
     sx,sy=source_point
     angle=math.radians(float(rotation)%360)
@@ -104,38 +152,114 @@ def clone_dab(target,source,point,source_point,radius,opacity,hardness,selection
     # Inverse map from the painted dab to the source image. Positive angles
     # rotate the sampled content clockwise on the canvas.
     a=cosine*flip_x;b=sine*flip_x;d=-sine*flip_y;e=cosine*flip_y
-    if abs(float(rotation)%360)<1e-9 and not flip_horizontal and not flip_vertical:
+    scale_x=max(.05,min(20.0,float(scale_x)));scale_y=max(.05,min(20.0,float(scale_y)))
+    a*=scale_x;b*=scale_x;d*=scale_y;e*=scale_y
+    if abs(float(rotation)%360)<1e-9 and not flip_horizontal and not flip_vertical and scale_x==1 and scale_y==1:
         samplebox=(round(sx+box[0]-x),round(sy+box[1]-y),round(sx+box[2]-x),round(sy+box[3]-y))
         sample=source.crop(samplebox)
     else:
         c=sx+a*(box[0]-x)+b*(box[1]-y)
         f=sy+d*(box[0]-x)+e*(box[1]-y)
+        # Pillow's affine sampler treats reflected axes asymmetrically around
+        # integer pixel coordinates. Correct the half-pixel origin so the
+        # clone anchor stays exactly under the target for flips and rotations.
+        c+=(1-a-b)*.5;f+=(1-d-e)*.5
         sample=source.transform((box[2]-box[0],box[3]-box[1]),Image.Transform.AFFINE,
                                 (a,b,c,d,e,f),resample=Image.Resampling.BICUBIC,
                                 fillcolor=(0,0,0,0))
     old=target.crop(box)
-    if mode=='Scurisci':sample=ImageChops.darker(sample,old)
-    elif mode=='Schiarisci':sample=ImageChops.lighter(sample,old)
+    blend_modes={'Scurisci':ImageChops.darker,'Schiarisci':ImageChops.lighter,
+                 'Moltiplica':ImageChops.multiply,'Scolora':ImageChops.screen,
+                 'Sovrapponi':ImageChops.overlay,'Differenza':ImageChops.difference}
+    blend=blend_modes.get(mode)
+    if blend is not None:
+        blended=blend(sample.convert('RGB'),old.convert('RGB'))
+        sample=Image.merge('RGBA',(*blended.split(),sample.getchannel('A')))
+    if invert:
+        rgb=Image.merge('RGB',sample.split()[:3])
+        sample=Image.merge('RGBA',(*ImageOps.invert(rgb).split(),sample.getchannel('A')))
     sample_alpha=np.asarray(sample.getchannel('A'),dtype=np.float32)/255
     sample.putalpha(Image.fromarray(np.rint(np.clip(weight*sample_alpha,0,1)*255).astype('uint8')))
     sample=Image.alpha_composite(old,sample)
     result=target if in_place else target.copy()
     result.paste(sample,box[:2]);return result
 
+def clone_overlay_patch(source,source_point,radius,hardness,tip='Rotonda',opacity=50,
+                        rotation=0,flip_horizontal=False,flip_vertical=False,
+                        scale_x=1.0,scale_y=1.0,invert=False):
+    """Render a transparent preview of the clone source at the brush tip."""
+    radius=max(.5,float(radius));diameter=max(2,int(math.ceil(radius*2))+1)
+    target=Image.new('RGBA',(diameter,diameter),(0,0,0,0))
+    center=(diameter-1)/2
+    preview=clone_dab(target,source,(center,center),source_point,radius,100,hardness,
+        mode='Normale',tip=tip,flow=100,rotation=rotation,
+        flip_horizontal=flip_horizontal,flip_vertical=flip_vertical,
+        scale_x=scale_x,scale_y=scale_y,invert=invert)
+    opacity=max(0,min(100,int(opacity)))
+    if opacity<100:
+        preview.putalpha(preview.getchannel('A').point(lambda value:value*opacity//100))
+    return preview
+
 class AdvancedEditingUI:
     def build_advanced_controls(self,panel):
-        self.clone_source=None;self.clone_stroke=None;self.color_picker=None;self.color_picker_target=None;self.puppet=None
+        self.clone_source=None;self.clone_stroke=None;self.clone_sample_cache=None
+        self.clone_overlay_photo=None;self.color_picker=None;self.color_picker_target=None;self.puppet=None
         self.liquify=None;self.liquify_events=queue.Queue();self.liquify_poll_id=None
         self.puppet_events=queue.Queue();self.puppet_worker_active=False;self.puppet_pending_request=None;self.puppet_poll_id=None
         self.puppet_active_request=None
         self.puppet_warm_started=False;self.puppet_warm_ready=threading.Event();self.puppet_warm_error=None
         self.puppet_apply_lock=None
         self.clone_aligned=tk.BooleanVar(value=True);self.clone_sample=tk.StringVar(value='Livello attivo');self.clone_mode=tk.StringVar(value='Normale')
-        group=ttk.LabelFrame(panel,text='Timbro clone · Alt+clic sceglie la sorgente',padding=6);group.pack(fill='x',pady=5)
+        self.clone_offset_x=tk.IntVar(value=0);self.clone_offset_y=tk.IntVar(value=0)
+        self.clone_scale_x=tk.DoubleVar(value=100.0);self.clone_scale_y=tk.DoubleVar(value=100.0)
+        self.clone_invert=tk.BooleanVar(value=False);self.clone_clip_selection=tk.BooleanVar(value=True)
+        self.clone_show_overlay=tk.BooleanVar(value=False);self.clone_overlay_opacity=tk.IntVar(value=50)
+        self.clone_overlay_auto_hide=tk.BooleanVar(value=True)
+        self.advanced_tool_sections={}
+        group=ttk.LabelFrame(panel,text='Timbro clone',padding=6);self.advanced_tool_sections['Timbro clone']=group
+        ttk.Label(group,text='Alt+clic sulla tela imposta la sorgente.').pack(anchor='w')
+        ttk.Label(group,text='Campiona da').pack(anchor='w',pady=(4,0))
+        sample_choice=ttk.Combobox(group,textvariable=self.clone_sample,
+            values=('Livello attivo','Attivo e inferiori','Tutti i livelli visibili'),state='readonly')
+        sample_choice.pack(fill='x',pady=3)
+        sample_choice.bind('<<ComboboxSelected>>',lambda _event:self.draw_brush_cursor())
         ttk.Checkbutton(group,text='Allineato tra i tratti',variable=self.clone_aligned).pack(anchor='w')
-        for var,values in [(self.clone_sample,('Livello attivo','Attivo e inferiori','Tutti i livelli visibili')),(self.clone_mode,('Normale','Scurisci','Schiarisci'))]:
-            ttk.Combobox(group,textvariable=var,values=values,state='readonly').pack(fill='x',pady=3)
-        transform=ttk.LabelFrame(group,text='Trasforma campione',padding=5);transform.pack(fill='x',pady=4)
+        ttk.Checkbutton(group,text='Ritaglia alla selezione',variable=self.clone_clip_selection).pack(anchor='w')
+        offsets=ttk.LabelFrame(group,text='Spostamento sorgente (px)',padding=5);offsets.pack(fill='x',pady=4)
+        for axis,variable in (('X',self.clone_offset_x),('Y',self.clone_offset_y)):
+            row=ttk.Frame(offsets);row.pack(fill='x',pady=1)
+            ttk.Label(row,text=axis).pack(side='left')
+            ttk.Spinbox(row,from_=-10000,to=10000,textvariable=variable,width=9).pack(side='right')
+        scales=ttk.LabelFrame(group,text='Scala campione (%)',padding=5);scales.pack(fill='x',pady=4)
+        for axis,variable in (('X',self.clone_scale_x),('Y',self.clone_scale_y)):
+            row=ttk.Frame(scales);row.pack(fill='x',pady=1)
+            ttk.Label(row,text=axis).pack(side='left')
+            ttk.Spinbox(row,from_=5,to=2000,increment=5,textvariable=variable,width=9).pack(side='right')
+        ttk.Label(group,text='Modalità fusione').pack(anchor='w')
+        ttk.Combobox(group,textvariable=self.clone_mode,
+            values=('Normale','Scurisci','Schiarisci','Moltiplica','Scolora','Sovrapponi','Differenza'),
+            state='readonly').pack(fill='x',pady=3)
+        ttk.Checkbutton(group,text='Inverti colori campionati',variable=self.clone_invert).pack(anchor='w')
+        overlay=ttk.LabelFrame(group,text='Sovrapposizione sorgente',padding=5);overlay.pack(fill='x',pady=4)
+        ttk.Checkbutton(overlay,text='Mostra anteprima della sorgente',variable=self.clone_show_overlay,
+                        command=self.draw_brush_cursor).pack(anchor='w')
+        ttk.Label(overlay,text='Opacità sovrapposizione (%)').pack(anchor='w')
+        tk.Scale(overlay,variable=self.clone_overlay_opacity,from_=0,to=100,orient='horizontal',
+                 highlightthickness=0,command=lambda _value:self.draw_brush_cursor()).pack(fill='x')
+        ttk.Checkbutton(overlay,text='Nascondi durante la pennellata',variable=self.clone_overlay_auto_hide,
+                        command=self.draw_brush_cursor).pack(anchor='w')
+        brush=ttk.LabelFrame(group,text='Pennellata clone',padding=5);brush.pack(fill='x',pady=4)
+        from brush_collections import diameter_control
+        ttk.Label(brush,text='Dimensione (px)').pack(anchor='w')
+        diameter_control(brush,self.brush)
+        for label,variable,lo,hi in (('Opacità (%)',self.brush_opacity,0,100),
+                                     ('Durezza (%)',self.brush_hardness,0,100),('Flusso (%)',self.brush_flow,1,100),
+                                     ('Spaziatura (%)',self.brush_spacing,0,200)):
+            ttk.Label(brush,text=label).pack(anchor='w')
+            tk.Scale(brush,variable=variable,from_=lo,to=hi,orient='horizontal',highlightthickness=0).pack(fill='x')
+        ttk.Label(brush,text='Forma punta').pack(anchor='w')
+        ttk.Combobox(brush,textvariable=self.brush_tip,values=('Rotonda','Quadrata','Diamante','Calligrafica'),state='readonly').pack(fill='x')
+        transform=ttk.LabelFrame(group,text='Rotazione e riflessione',padding=5);transform.pack(fill='x',pady=4)
         flip_row=ttk.Frame(transform);flip_row.pack(fill='x')
         ttk.Checkbutton(flip_row,text='Flip ↔',variable=self.clone_flip_horizontal).pack(side='left',expand=True,anchor='w')
         ttk.Checkbutton(flip_row,text='Flip ↕',variable=self.clone_flip_vertical).pack(side='left',expand=True,anchor='w')
@@ -145,12 +269,18 @@ class AdvancedEditingUI:
                                              textvariable=self.clone_rotation,width=8,wrap=True)
         self.clone_rotation_spin.pack(side='right')
         ttk.Button(transform,text='Azzera trasformazione',command=self.reset_clone_transform).pack(fill='x',pady=(4,0))
-        ttk.Label(group,text='Raggio, opacità e durezza: controlli Colore e pennello. Rispetta la selezione. Ctrl+Z annulla un tratto.',wraplength=300).pack()
-        self.button(group,'Liquify',self.begin_liquify).pack(fill='x',pady=(4,2))
-        self.button(group,'Marionetta · modifica con perni',self.begin_puppet).pack(fill='x',pady=4)
-        self.puppet_controls=ttk.LabelFrame(panel,text='Marionetta attiva',padding=6)
+        ttk.Label(group,text='Ctrl+Z annulla un tratto.').pack(anchor='w',pady=3)
+        liquify=ttk.LabelFrame(panel,text='Liquify',padding=6);self.advanced_tool_sections['Liquify']=liquify
+        ttk.Label(liquify,text='Deforma e ricostruisci i pixel nella finestra di anteprima.',wraplength=280).pack(anchor='w')
+        self.button(liquify,'Apri Liquify',self.begin_liquify).pack(fill='x',pady=4)
+        puppet_group=ttk.LabelFrame(panel,text='Marionetta',padding=6);self.advanced_tool_sections['Marionetta']=puppet_group
+        self.puppet_activate_button=self.button(puppet_group,'Attiva perni Marionetta',self.begin_puppet)
+        self.puppet_activate_button.pack(fill='x',pady=(0,4))
+        self.puppet_controls=ttk.LabelFrame(puppet_group,text='Controlli della deformazione',padding=6)
         self.puppet_apply_button=ttk.Button(self.puppet_controls,text='Applica',command=lambda:self.apply_puppet(self.puppet) if self.puppet else None)
         self.puppet_apply_button.pack(fill='x',pady=2)
+        self.puppet_status_var=tk.StringVar(value='')
+        ttk.Label(self.puppet_controls,textvariable=self.puppet_status_var,wraplength=260).pack(anchor='w',pady=(0,3))
         self.puppet_mesh_var=tk.BooleanVar(value=True)
         ttk.Checkbutton(self.puppet_controls,text='Mostra mesh (H)',variable=self.puppet_mesh_var,
                         command=lambda:self.toggle_puppet_mesh(self.puppet) if self.puppet else None).pack(anchor='w')
@@ -161,14 +291,66 @@ class AdvancedEditingUI:
                                  values=('Grandi','Normali','Piccoli'),state='readonly',width=10)
         density_box.pack(side='right')
         density_box.bind('<<ComboboxSelected>>',self.puppet_density_changed)
-        ttk.Label(self.puppet_controls,text='Modifica solo la guida mesh, non i pixel deformati.',
+        ttk.Label(self.puppet_controls,text=localization.tr('La densità regola sia la mesh mostrata sia il dettaglio della deformazione.'),
                   wraplength=260).pack(anchor='w')
-        ttk.Button(self.puppet_controls,text='Annulla modifica',command=lambda:self.close_puppet(self.puppet) if self.puppet else None).pack(fill='x',pady=2)
+        self.puppet_cancel_button=ttk.Button(self.puppet_controls,text='Annulla modifica',
+                                             command=lambda:self.close_puppet(self.puppet) if self.puppet else None)
+        self.puppet_cancel_button.pack(fill='x',pady=2)
+        for section in self.advanced_tool_sections.values():section.pack_forget()
+
+    def show_advanced_tool_options(self,tool):
+        for section in getattr(self,'advanced_tool_sections',{}).values():section.pack_forget()
+        section=getattr(self,'advanced_tool_sections',{}).get(tool)
+        if section is not None:section.pack(fill='x',pady=4)
+        if tool=='Marionetta':self.sync_puppet_controls()
+
+    def sync_puppet_controls(self,state=None):
+        """Keep the active controls visible whenever the tool panel is reopened."""
+        state=self.puppet if state is None else state
+        active=state is not None and not state.get('closed')
+        if not active:
+            self.puppet_controls.pack_forget()
+            self.puppet_activate_button.configure(text='Attiva perni Marionetta',state='normal')
+            self.puppet_status_var.set('')
+            return
+        if not self.puppet_controls.winfo_manager():
+            self.puppet_controls.pack(fill='x',pady=5)
+        applying=bool(state.get('applying'))
+        self.puppet_activate_button.configure(text='Marionetta attiva',state='disabled')
+        self.puppet_apply_button.configure(text='Calcolo…' if applying else 'Applica',
+                                           state='disabled' if applying else 'normal')
+        self.puppet_status_var.set(
+            state.get('apply_status') or
+            ('Calcolo della deformazione finale in corso. Puoi annullare senza modificare il livello.'
+             if applying else 'Aggiungi o trascina i perni; premi Invio per applicare.')
+        )
 
     def reset_clone_transform(self):
         self.clone_rotation.set(0.0)
         self.clone_flip_horizontal.set(False)
         self.clone_flip_vertical.set(False)
+
+    def clone_sample_image(self):
+        """Return a cached canvas-aligned sample image for the selected clone source mode."""
+        doc=self.doc;mode=self.clone_sample.get()
+        if doc is None:return None
+        layer_signature=tuple((getattr(layer,'identity',id(layer)),id(layer.pixels),layer.pixels.size,
+            layer.x,layer.y,getattr(layer,'visible',True),getattr(layer,'opacity',100),
+            getattr(layer,'blend_mode','Normale'),getattr(layer,'clipped_to_below',False))
+            for layer in doc.layers)
+        key=(id(doc),getattr(doc,'composition_revision',None),getattr(doc,'active',0),mode,layer_signature)
+        cached=self.clone_sample_cache
+        if cached is not None and cached[0]==key:return cached[1]
+        if mode=='Tutti i livelli visibili':
+            image=doc.composite()
+        elif mode=='Attivo e inferiori':
+            image=Image.new('RGBA',doc.size)
+            for sample in doc.layers[:doc.active+1]:
+                if sample.visible:image.alpha_composite(doc.display_pixels(sample),(sample.x,sample.y))
+        else:
+            image=doc.render_layer()
+        self.clone_sample_cache=(key,image)
+        return image
 
     def begin_liquify(self):
         if self.doc is None or self.busy or getattr(self,'liquify',None) is not None:
@@ -176,6 +358,9 @@ class AdvancedEditingUI:
         if self.puppet_apply_guard('avviare Liquify'):
             return False
         layer=self.doc.layer
+        if layer.lock_pixels or layer.lock_alpha:
+            self.status.set('Il livello attivo è bloccato e non può essere deformato con Liquify.')
+            return False
         source=layer.pixels.convert('RGBA')
         max_dimension=max(source.size)
         initial_radius=max(2,min(80,round(max_dimension/24)))
@@ -419,6 +604,11 @@ class AdvancedEditingUI:
     def apply_liquify(self):
         state=self.liquify
         if not self._liquify_current(state) or state.get('applying'):return
+        layer=next(layer for layer in state['doc'].layers if layer.identity==state['layer_identity'])
+        if layer.lock_pixels or layer.lock_alpha:
+            state['status'].configure(text='Il livello è bloccato; Liquify non verrà applicato.')
+            self.status.set('Il livello è bloccato; Liquify non è stato applicato.')
+            return
         if state.get('drawing'):self.liquify_release()
         if state['preview_model'].is_identity:
             self.close_liquify();return
@@ -457,6 +647,11 @@ class AdvancedEditingUI:
             state['status'].configure(text=f'Errore rendering: {error}')
             return
         layer=next(layer for layer in state['doc'].layers if layer.identity==state['layer_identity'])
+        if layer.lock_pixels or layer.lock_alpha:
+            state['applying']=False;state['apply_button'].configure(state='normal')
+            state['status'].configure(text='Il livello è bloccato; Liquify non è stato applicato.')
+            self.status.set('Il livello è bloccato; Liquify non è stato applicato.')
+            return
         state['doc'].checkpoint();layer.pixels=result;state['doc'].changed()
         state['window'].grab_release();state['window'].destroy();state['closed']=True;self.liquify=None
         self.status.set('Liquify applicato al livello attivo.')
@@ -598,7 +793,7 @@ class AdvancedEditingUI:
         self.color_variables=variables;self.color_update=update_from_rgb;self.color_picker_value=value
         ttk.Label(win,text=f'Puoi anche campionare il colore {target_name} direttamente sulla tela.',padding=(10,2,10,0),wraplength=370).pack(anchor='w')
         def choose_system_color():
-            from tkinter import colorchooser
+            import color_picker as colorchooser
             chosen=colorchooser.askcolor(color=variable.get(),parent=win,title='Altri colori')[1]
             if not chosen:return
             values=ImageColor.getrgb(chosen)[:3]
@@ -653,7 +848,8 @@ class AdvancedEditingUI:
         state=self.puppet
         if state is None or state.get('closed') or state.get('applying'):return
         state['mesh_cells']={'Grandi':12,'Normali':20,'Piccoli':32}.get(self.puppet_density_var.get(),20)
-        # Density changes only the visual guide; the warp itself is unchanged.
+        # Mesh density is also passed to the warp builder, so changing it updates
+        # both the visible guide and the actual deformation detail.
         if state.get('show_mesh'):
             self.request_puppet_preview(state,delay=0,quality='settled')
 
@@ -673,17 +869,15 @@ class AdvancedEditingUI:
         point=self.point(event)
         if point is None:return True
         if event.state&ALT_MASK:
-            self.clone_source=dict(doc=self.doc,point=point,offset=None);self.status.set('Sorgente clone impostata. Trascina per clonare.');return True
+            self.clone_source=dict(doc=self.doc,point=point,offset=None);self.draw_brush_cursor()
+            self.status.set('Sorgente clone impostata. Trascina per clonare.');return True
         state=self.clone_source
         if state is None or state['doc'] is not self.doc:self.status.set('Prima scegli la sorgente con Alt+clic.');return True
         self.sync_independent_selection();layer=self.doc.layer
-        image=self.doc.composite() if self.clone_sample.get()=='Tutti i livelli visibili' else self.doc.render_layer()
-        if self.clone_sample.get()=='Attivo e inferiori':
-            image=Image.new('RGBA',self.doc.size)
-            for sample in self.doc.layers[:self.doc.active+1]:
-                if sample.visible:image.alpha_composite(self.doc.display_pixels(sample),(sample.x,sample.y))
-        offset=state['offset'] if self.clone_aligned.get() and state['offset'] is not None else (state['point'][0]-point[0],state['point'][1]-point[1])
-        if self.clone_aligned.get():state['offset']=offset
+        image=self.clone_sample_image()
+        base_offset=state['offset'] if self.clone_aligned.get() and state['offset'] is not None else (state['point'][0]-point[0],state['point'][1]-point[1])
+        if self.clone_aligned.get():state['offset']=base_offset
+        offset=(base_offset[0]+self.clone_offset_x.get(),base_offset[1]+self.clone_offset_y.get())
         self.doc.checkpoint();self.clone_stroke=dict(doc=self.doc,identity=layer.identity,image=image,offset=offset,last=point,
                                                       spacing_residual=0.0,spacing_degraded=False,dab_count=0,dab_work=0)
         self.clone_to(point);return True
@@ -692,7 +886,10 @@ class AdvancedEditingUI:
         state=self.clone_stroke
         if state is None or state['doc'] is not self.doc or state['identity']!=self.doc.layer.identity:return
         layer=self.doc.layer;start=state['last'];distance=math.dist(start,point)
-        spacing=self.brush_spacing.get();radius=max(1,int(self.brush.get()));positions=[]
+        if getattr(layer,'lock_pixels',False) or getattr(layer,'lock_alpha',False):
+            self.status.set('Il livello attivo è bloccato e non può ricevere la clonazione.')
+            return
+        spacing=self.brush_spacing.get();radius=max(.5,float(self.brush.get())/2);positions=[]
         if spacing>0:
             if distance<=0:
                 positions=[point];state['spacing_residual']=0.0
@@ -718,16 +915,18 @@ class AdvancedEditingUI:
         state['last']=point
         if not positions:return
         source=state['image'];mask=self.doc.selection
-        localmask=mask.crop((layer.x,layer.y,layer.x+layer.pixels.width,layer.y+layer.pixels.height)) if mask is not None else None
+        localmask=(mask.crop((layer.x,layer.y,layer.x+layer.pixels.width,layer.y+layer.pixels.height))
+                   if mask is not None and self.clone_clip_selection.get() else None)
         # Sample coordinates remain in canvas space while the destination uses layer-local space.
         previous_dabs=state.get('dab_count',0)
         for index,p in enumerate(positions):
             sp=(p[0]+state['offset'][0],p[1]+state['offset'][1])
             layer.pixels=clone_dab(layer.pixels,source,(p[0]-layer.x,p[1]-layer.y),sp,
-                self.brush.get(),self.brush_opacity.get(),self.brush_hardness.get(),localmask,
+                radius,self.brush_opacity.get(),self.brush_hardness.get(),localmask,
                 self.clone_mode.get(),self.brush_tip.get(),self.brush_flow.get(),
                 self.clone_rotation.get(),self.clone_flip_horizontal.get(),self.clone_flip_vertical.get(),
-                in_place=previous_dabs+index>0)
+                in_place=previous_dabs+index>0,scale_x=self.clone_scale_x.get()/100,
+                scale_y=self.clone_scale_y.get()/100,invert=self.clone_invert.get())
         layer._alpha_info_cache=None
         state['dab_count']+=len(positions)
         if state['spacing_degraded'] and not state.get('spacing_warning'):
@@ -741,6 +940,9 @@ class AdvancedEditingUI:
         self.warm_puppet_backend()
         self.preview_ai.set(False)
         layer=self.doc.layer
+        if layer.lock_pixels or layer.lock_alpha:
+            self.status.set('Il livello attivo è bloccato e non può essere deformato con Marionetta.')
+            return
         original=layer.pixels.copy();selection=None
         if self.doc.selection is not None:
             selection=self.doc.selection.crop((layer.x,layer.y,layer.x+original.width,layer.y+original.height))
@@ -762,15 +964,16 @@ class AdvancedEditingUI:
                    window=self.root,preview_canvas=self.canvas,preview=initial_preview,version=0,debounce_id=None,
                    preview_transform=None,preview_photo=None,preview_result=None,applying=False,closed=False,
                    apply_waiting=False,apply_result=None,show_mesh=True,mesh_var=self.puppet_mesh_var,mesh_cells=20,
+                   apply_status='',
                    preview_mapping=IdentityWarpMap(preview_size),preview_map_size=preview_size,
                    preview_version=0,last_preview_dispatch=0.0,mesh_cache_key=None,mesh_cache=None,
                    main_mesh_items=[],
                    mesh_selection_cache_key=None,mesh_selection_mask=None,canvas_bindings=[],key_bindings=[])
         state['mesh_cache_key']=(id(state['preview_mapping']),preview_size)
         state['mesh_cache']=()
-        self.puppet=state;self.tool_caption.set('Marionetta · perni');self.panels.select(self.panel_tabs['Proprietà'])
-        state['apply_button']=self.puppet_apply_button
-        self.puppet_controls.pack(fill='x',pady=5)
+        self.puppet=state;self.tool_caption.set('Marionetta · perni')
+        self.show_advanced_tool_options('Marionetta')
+        self.sync_puppet_controls(state)
         for sequence,handler in (('<Motion>',self.puppet_preview_motion),('<Leave>',self.puppet_preview_leave),
                                  ('<FocusOut>',self.puppet_preview_leave)):
             state['canvas_bindings'].append((sequence,self.canvas.bind(sequence,handler,add='+')))
@@ -778,6 +981,7 @@ class AdvancedEditingUI:
             for sequence,pressed in ((f'<KeyPress-{key}>',True),(f'<KeyRelease-{key}>',False)):
                 bind_id=self.root.bind(sequence,lambda event,value=pressed:self.puppet_rotation_modifier(event,value),add='+')
                 state['key_bindings'].append((sequence,bind_id))
+        self.select_panel('Strumento')
         self.tool.set('Marionetta');self.status.set('Marionetta attiva: clicca per aggiungere perni, trascinali per deformare; Alt vicino a un perno ruota dal cerchio blu. Applica o Annulla dalla barra laterale.')
         self.render();self.draw_puppet_preview(state);self.canvas.focus_set()
         self.request_puppet_preview(state,delay=0,quality='settled')
@@ -941,6 +1145,9 @@ class AdvancedEditingUI:
         material=state['preview_mapping'].destination_to_source(shown_point)
         source_point=(float(material[0]/sx),float(material[1]/sy))
         if not all(math.isfinite(value) for value in source_point):return None
+        if not (0<=source_point[0]<state['original'].width and
+                0<=source_point[1]<state['original'].height):
+            return float(x),float(y)
         return source_point
 
     def puppet_preview_point(self,event,allow_outside=False):
@@ -1084,7 +1291,7 @@ class AdvancedEditingUI:
                    for i in range(len(state['targets']))]
         center=next((i for distance,i in sorted(distances) if distance<=12),None)
         ring=next((i for distance,i in sorted(distances) if 14<=distance<=42),None)
-        alt=bool(event_state&ALT_MASK)
+        alt=bool(event_state&ALT_MASK or state.get('alt_down'))
         hit=center
         if alt:
             if ring is None:
@@ -1101,8 +1308,7 @@ class AdvancedEditingUI:
             else:
                 other_targets=[self.puppet_display_target(state,index) for index in range(len(state['targets']))
                                if index!=hit]
-                nearest=min((math.dist(pivot,target) for target in other_targets),default=None)
-                radius=(max(1e-3,nearest*0.9) if nearest is not None else None)
+                radius=default_puppet_rotation_radius(pivot,other_targets,state['original'].size)
                 operations.append(dict(pivot=pivot,angle=0.0,pin_index=hit,radius=radius))
             start_angle=math.atan2(y-pivot[1],x-pivot[0]) if math.dist((x,y),pivot)>1e-6 else 0.0
             state['rotation_drag']=dict(index=hit,op_index=op_index,pivot=pivot,start_point=(x,y),
@@ -1212,6 +1418,7 @@ class AdvancedEditingUI:
             state.get('preview_quality','settled'),(state['source_proxy'],state.get('selection_proxy'),384))
         request=dict(version=version,mode=mode,original=state['original'],selection=state['selection'],
                      source_proxy=proxy,selection_proxy=selection_proxy,max_side=max_side,
+                     previous_map=state.get('preview_mapping'),
                      pins=tuple(state['pins']),targets=tuple(state['targets']),show_mesh=state.get('show_mesh',True),
                      mesh_cells=int(state.get('mesh_cells',20)),
                      rotation_ops=tuple(dict(pivot=tuple(op['pivot']),angle=float(op['angle']),
@@ -1227,20 +1434,29 @@ class AdvancedEditingUI:
         if request['mode']=='preview':state['last_preview_dispatch']=time.monotonic()
         self.ensure_puppet_poll()
         events=self.puppet_events
+        cancel_event=state.setdefault('cancel_event',threading.Event())
         def work():
+            token=warp_cancel_event.set(cancel_event)
             try:
-                if not self.puppet_warm_ready.wait(timeout=20):raise RuntimeError('Preparazione del calcolo Marionetta non completata.')
+                deadline=time.monotonic()+20
+                while not self.puppet_warm_ready.wait(timeout=.05):
+                    check_warp_cancelled()
+                    if time.monotonic()>=deadline:raise RuntimeError('Preparazione del calcolo Marionetta non completata.')
+                check_warp_cancelled()
                 if self.puppet_warm_error is not None:raise RuntimeError(str(self.puppet_warm_error))
                 original=request['original'];pins=request['pins'];targets=request['targets'];selection=request['selection']
                 if request['mode']=='apply':
-                    result=pin_warp(original,pins,targets,rotations=request.get('rotation_ops',()))
+                    result=pin_warp(original,pins,targets,rotations=request.get('rotation_ops',()),
+                                    max_cells=request.get('mesh_cells',20))
                     proxy_size=(max(1,round(result.width*min(1,384/max(result.size)))),max(1,round(result.height*min(1,384/max(result.size)))))
                     proxy=result.resize(proxy_size,Image.Resampling.LANCZOS) if proxy_size!=result.size else result.copy()
                     warp_map=None;mesh=()
                 else:
                     result,proxy,warp_map,_=pin_warp_preview(original,pins,targets,max_side=request.get('max_side',384),include_map=True,
                                                               rotations=request.get('rotation_ops',()),
-                                                              source_proxy=request.get('source_proxy'),upscale=False)
+                                                              source_proxy=request.get('source_proxy'),upscale=False,
+                                                              max_cells=request.get('mesh_cells',20),
+                                                              previous_map=request.get('previous_map'))
                     if selection is not None and request.get('selection_proxy') is not None:
                         proxy=Image.composite(proxy,request['source_proxy'],request['selection_proxy'])
                     result=proxy
@@ -1257,6 +1473,7 @@ class AdvancedEditingUI:
                     proxy=result.resize(proxy.size,Image.Resampling.LANCZOS)
                 events.put((state,request['version'],request['mode'],result,proxy,warp_map,mesh,None))
             except Exception as error:events.put((state,request['version'],request['mode'],None,None,None,None,error))
+            finally:warp_cancel_event.reset(token)
         threading.Thread(target=work,name='puppet-warp',daemon=True).start()
 
     def ensure_puppet_poll(self):
@@ -1287,8 +1504,9 @@ class AdvancedEditingUI:
                     if error is not None:
                         if state['version']==version:
                             state['applying']=False;state['apply_waiting']=False;state['apply_result']=None
-                            state['apply_button'].configure(state='normal');self.release_puppet_apply_lock(state)
-                            self.status.set(f'Anteprima Marionetta: {error}')
+                            state['apply_status']=f'Errore durante l’applicazione: {error}'
+                            self.sync_puppet_controls(state);self.release_puppet_apply_lock(state)
+                            self.status.set(f'{"Applica" if mode=="apply" else "Anteprima"} Marionetta: {error}')
                     elif mode=='apply':
                         if self.busy:state['apply_result']=result
                         else:self.finish_puppet_apply(state,result)
@@ -1328,14 +1546,18 @@ class AdvancedEditingUI:
 
     def apply_puppet(self,state):
         if not self.puppet_is_current(state) or state.get('applying'):return
+        if self.doc.layer.lock_pixels or self.doc.layer.lock_alpha:
+            self.status.set('Sblocca pixel e trasparenza del livello per applicare Marionetta.')
+            return
         state['applying']=True;state['version']+=1;version=state['version']
+        state['apply_status']='Calcolo della deformazione finale in corso. Puoi annullare senza modificare il livello.'
+        self.sync_puppet_controls(state)
         self.puppet_apply_lock=state
         if state['debounce_id'] is not None:
             try:self.root.after_cancel(state['debounce_id'])
             except tk.TclError:pass
             state['debounce_id']=None
         if self.puppet_pending_request is not None and self.puppet_pending_request[0] is state:self.puppet_pending_request=None
-        state['apply_button'].configure(state='disabled')
         if self.busy:
             state['apply_waiting']=True;self.status.set('Attendo la fine dell’operazione attiva prima della deformazione finale…')
             self.ensure_puppet_poll();return
@@ -1346,6 +1568,14 @@ class AdvancedEditingUI:
         if not self.puppet_is_current(state):return
         if self.busy:
             state['apply_result']=result;self.ensure_puppet_poll();return
+        layer=next((layer for layer in self.doc.layers if layer.identity==state['identity']),None)
+        if layer is None or layer.lock_pixels or layer.lock_alpha:
+            state['applying']=False;state['apply_result']=None
+            state['apply_status']='Il livello è bloccato; sbloccalo e riprova.'
+            self.sync_puppet_controls(state)
+            self.release_puppet_apply_lock(state)
+            self.status.set('Il livello è bloccato; Marionetta non è stata applicata.')
+            return
         self.close_puppet(state,redraw=False)
         def change():self.doc.checkpoint();self.doc.layer.pixels=result;self.doc.changed()
         self.action(change,'Marionetta applicata. Ctrl+Z annulla.')
@@ -1356,6 +1586,7 @@ class AdvancedEditingUI:
     def close_puppet(self,state=None,redraw=True):
         state=self.puppet if state is None else state
         if state is None or state.get('closed'):return
+        if 'cancel_event' in state:state['cancel_event'].set()
         state['closed']=True;state['version']+=1
         if state['debounce_id'] is not None:
             try:self.root.after_cancel(state['debounce_id'])
@@ -1364,6 +1595,7 @@ class AdvancedEditingUI:
         if self.puppet is state:self.puppet=None
         if self.adjustment_preview is state.get('preview_result'):self.adjustment_preview=None
         state['apply_waiting']=False;state['apply_result']=None;self.release_puppet_apply_lock(state)
+        self.sync_puppet_controls(None)
         for sequence,bind_id in state.get('canvas_bindings',()):
             try:self.canvas.unbind(sequence,bind_id)
             except tk.TclError:pass
@@ -1392,17 +1624,22 @@ class AdvancedEditingUI:
             self.canvas.delete('puppet_pins')
             pin_items=[]
             for index in range(len(state['targets'])):
-                oval=self.canvas.create_oval(0,0,0,0,fill='#ffd64d',outline='black',tags='puppet_pins')
-                label=self.canvas.create_text(0,0,text=str(index+1),fill='white',tags='puppet_pins')
+                oval=self.canvas.create_oval(0,0,0,0,outline='#102e54',width=2,tags='puppet_pins')
+                label=self.canvas.create_text(0,0,text=str(index+1),font=('Segoe UI',-10,'bold'),tags='puppet_pins')
                 pin_items.append((oval,label))
             state['main_pin_items']=pin_items
         for index in range(len(self.puppet['targets'])):
             x,y=self.puppet_display_target(self.puppet,index)
             x=self.ox+(x+layer.x)*self.scale;y=self.oy+(y+layer.y)*self.scale
             oval,label=pin_items[index]
-            self.canvas.coords(oval,x-5,y-5,x+5,y+5)
-            self.canvas.coords(label,x+10,y-8)
-            self.canvas.itemconfigure(oval,fill='#ff8d42' if state.get('active_pin')==index else '#ffd64d')
+            active=state.get('active_pin')==index
+            radius=(9 if active else 8)+2*(len(str(index+1))-1)
+            self.canvas.coords(oval,x-radius,y-radius,x+radius,y+radius)
+            self.canvas.coords(label,x,y)
+            self.canvas.itemconfigure(oval,fill='#0864cd' if active else '#edf7ff',
+                                      outline='#ffffff' if active else '#155aa6')
+            self.canvas.itemconfigure(label,fill='#ffffff' if active else '#123865')
+        self.canvas.tag_raise('puppet_pins')
         rotation_pin=state.get('rotation_hover') if state.get('alt_down') else None
         if state.get('rotation_drag') is not None:rotation_pin=state['rotation_drag']['index']
         self.canvas.delete('puppet_rotation_ring')
@@ -1438,7 +1675,7 @@ class AdvancedEditingUI:
         items=state.get('main_mesh_items',[])
         if len(items)!=len(coordinates):
             self.canvas.delete('puppet_mesh_main')
-            items=[self.canvas.create_line(*coords,fill='#aeb7c2',width=1,tags='puppet_mesh_main')
+            items=[self.canvas.create_line(*coords,fill='#369aff',width=1,tags='puppet_mesh_main')
                    for coords in coordinates]
             state['main_mesh_items']=items
         else:

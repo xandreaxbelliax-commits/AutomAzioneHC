@@ -1,5 +1,5 @@
 """RGBA document editing: real pixel deletion, internal clipboard and layers."""
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 import copy
 import math
 import re
@@ -20,6 +20,7 @@ _ALPHA_BBOX_UNKNOWN=object()
 _polygon_rasterizer=None
 _polygon_rasterizer_state='idle'
 _polygon_rasterizer_lock=threading.Lock()
+LAYER_BLEND_MODES=('normal','multiply','screen','overlay','darken','lighten','difference','add')
 
 def _compile_polygon_rasterizer():
     global _polygon_rasterizer,_polygon_rasterizer_state
@@ -48,6 +49,63 @@ LAYER_TRANSFORMS = {
     'rotate_cw':Image.Transpose.ROTATE_270,
     'rotate_ccw':Image.Transpose.ROTATE_90,
 }
+
+def _wand_distance(pixels,x,y,metric,seed=None):
+    import cv2
+    rgb=pixels[:,:,:3]
+    if seed is None:seed=tuple(map(int,rgb[y,x]))
+    sample=np.array([[seed]],dtype=np.uint8)
+    if isinstance(metric,str):metric=('r','g','b') if metric=='rgb' else (metric,)
+    distance=np.zeros(rgb.shape[:2],dtype=np.uint8)
+    for channel,key in enumerate(('r','g','b')):
+        if key in metric:
+            np.maximum(distance,cv2.absdiff(rgb[:,:,channel],seed[channel]),out=distance)
+    if 'hue' in metric:
+        hsv=cv2.cvtColor(rgb,cv2.COLOR_RGB2HSV)
+        hue,saturation=map(int,cv2.cvtColor(sample,cv2.COLOR_RGB2HSV)[0,0,:2])
+        if saturation==0:
+            hue_distance=hsv[:,:,1]
+        else:
+            delta=np.abs(hsv[:,:,0].astype(np.int16)-hue)
+            hue_distance=np.rint(np.minimum(delta,180-delta)*(255/90)).astype(np.uint8)
+            hue_distance[hsv[:,:,1]==0]=255
+        np.maximum(distance,hue_distance,out=distance)
+    lighter='lighter' in metric;darker='darker' in metric
+    if 'gray' in metric or lighter or darker:
+        gray=cv2.cvtColor(rgb,cv2.COLOR_RGB2GRAY)
+        reference=int(cv2.cvtColor(sample,cv2.COLOR_RGB2GRAY)[0,0])
+        if 'gray' in metric or not any(k in metric for k in ('r','g','b','hue')):
+            np.maximum(distance,cv2.absdiff(gray,reference),out=distance)
+        if lighter!=darker:
+            return distance,gray<reference if lighter else gray>reference
+    return distance,None
+
+def _weighted_wand(pixels,x,y,tolerance,strength,metric,contiguous,criteria,references=()):
+    import cv2
+    distance,excluded=_wand_distance(pixels,x,y,criteria)
+    support=(distance<=tolerance).astype(np.uint8)
+    if excluded is not None:support[excluded]=0
+    support[pixels[:,:,3]==0]=0
+    if contiguous:
+        cv2.floodFill(support,None,(x,y),2,flags=4)
+        support=support==2
+    values=support.astype(np.uint8)*255
+    if strength is not None:
+        weights=np.zeros(256,dtype=np.uint8)
+        weights[0]=255
+        if strength>0:
+            weights[:]=np.rint(np.maximum(0,255-np.arange(256)*100/strength))
+        best=np.zeros_like(values)
+        for color in references or (None,):
+            if color is not None or metric!=criteria:
+                distance,excluded=_wand_distance(pixels,x,y,metric,color)
+            score=weights[distance]
+            if excluded is not None:score[excluded]=0
+            np.maximum(best,score,out=best)
+        np.minimum(values,best,out=values)
+    left,top,w,h=cv2.boundingRect(values)
+    if not w:return Image.new('L',(0,0)),None
+    return Image.fromarray(values[top:top+h,left:left+w].copy()),(left,top,left+w,top+h)
 
 def _magic_component_mask(pixels,x,y,lower,upper,return_bounds=False,cropped=False):
     """Build an exact contiguous wand mask, scanning locally when the region is small."""
@@ -157,9 +215,127 @@ class Layer:
     visible: bool = True
     identity: str = ''
     opacity: int = 100
+    blend_mode: str = 'normal'
+    lock_pixels: bool = False
+    lock_alpha: bool = False
+    lock_position: bool = False
+    group_id: str = ''
+    group_name: str = ''
+    group_visible: bool = True
+    clipped_to_below: bool = False
+    effects: dict = field(default_factory=dict)
 
     def __post_init__(self):
         if not self.identity: self.identity = uuid.uuid4().hex
+        if self.blend_mode not in LAYER_BLEND_MODES:self.blend_mode='normal'
+        from layer_styles import normalize_layer_effects
+        self.effects = normalize_layer_effects(self.effects)
+
+
+def brush_stroke_needs_coverage_state(edge, hardness, spacing, flow, opacity):
+    """Every stroke needs coverage accumulation because even hard edges are antialiased.
+
+    Re-compositing partially covered edge pixels for every mouse event makes a
+    stroke darker/less transparent at its edges, even at 100% opacity and
+    hardness. Accumulating coverage across the stroke keeps it independent of
+    mouse-event density for both brushes and erasers.
+    """
+    return True
+
+
+def brush_coverage(distance, radius, hardness):
+    radius=max(0.5,float(radius))
+    inner_radius=radius*max(0.0,min(100.0,float(hardness)))/100
+    edge_start=max(0.0,inner_radius-0.5)
+    edge_end=radius+0.5
+    return np.clip((edge_end-distance*radius)/(edge_end-edge_start),0.0,1.0)
+
+
+def calligraphic_tip_coverage(major_offset, minor_offset, radius, hardness, minor_ratio=0.35):
+    """Antialias a rotated elliptical nib using its local pixel-space radius.
+
+    ``major_offset`` and ``minor_offset`` are coordinates in the nib's own
+    rotated axes. The local radial extent matters: using the major radius for
+    every direction makes the narrow edge's antialias band less than one
+    pixel wide and produces the conspicuous stair-step artifacts on strokes.
+    """
+    radius=max(0.5,float(radius));minor_ratio=max(0.05,float(minor_ratio))
+    major=np.asarray(major_offset,dtype=np.float32)
+    minor=np.asarray(minor_offset,dtype=np.float32)
+    radial=np.hypot(major/radius,minor/(radius*minor_ratio))
+    physical_radius=np.hypot(major,minor)
+    local_radius=np.divide(physical_radius,radial,out=np.full_like(radial,radius),where=radial>1e-8)
+    inner_radius=local_radius*max(0.0,min(100.0,float(hardness)))/100
+    edge_start=np.maximum(0.0,inner_radius-0.5)
+    edge_end=local_radius+0.5
+    return np.clip((edge_end-radial*local_radius)/(edge_end-edge_start),0.0,1.0)
+
+
+def stabilize_brush_point(previous, current, tolerance):
+    """Low-pass filter brush coordinates; 0 is raw input and 100 is strongest."""
+    current=(float(current[0]),float(current[1]))
+    if previous is None:return current
+    tolerance=max(0.0,min(100.0,float(tolerance)))
+    if tolerance<=0:return current
+    response=1.0-0.75*(tolerance/100.0)
+    return (float(previous[0])+(current[0]-float(previous[0]))*response,
+            float(previous[1])+(current[1]-float(previous[1]))*response)
+
+
+import brush_library as library
+import brush_dynamics as dynamics
+
+def brush_tip_outline(tip, center_x, center_y, radius, angle=0.0, minor_ratio=0.35, segments=48):
+    """Return the canvas primitive and outline coordinates for an actual brush dab."""
+    cx=float(center_x);cy=float(center_y);radius=max(0.5,float(radius))
+    tip=str(tip)
+    if tip=='Rotonda':return 'oval',(cx-radius,cy-radius,cx+radius,cy+radius)
+    if tip=='Quadrata':
+        local=((-radius,-radius),(radius,-radius),(radius,radius),(-radius,radius))
+        rotation=float(angle)
+    elif tip=='Diamante':
+        return 'polygon',(cx,cy-radius,cx+radius,cy,cx,cy+radius,cx-radius,cy)
+    elif tip=='Calligrafica':
+        # Match the rasterizer's fixed 45-degree elliptical nib orientation.
+        rotation=math.pi/4
+        minor_radius=radius*max(0.05,float(minor_ratio))
+        local=tuple((radius*math.cos(index*math.tau/segments),
+                     minor_radius*math.sin(index*math.tau/segments)) for index in range(segments))
+    else:return 'oval',(cx-radius,cy-radius,cx+radius,cy+radius)
+    cosine=math.cos(rotation);sine=math.sin(rotation);coordinates=[]
+    for x,y in local:
+        coordinates.extend((cx+x*cosine-y*sine,cy+x*sine+y*cosine))
+    return 'polygon',tuple(coordinates)
+
+
+def _composite_blend(destination, source, mode):
+    """Composite one RGBA source over a destination using a Photoshop-like blend mode."""
+    if mode in ('normal', '', None):
+        destination.alpha_composite(source)
+        return
+    dst=np.asarray(destination,dtype=np.uint8).reshape(-1,4)
+    src=np.asarray(source,dtype=np.uint8).reshape(-1,4)
+    output=np.empty_like(dst)
+    for start in range(0,len(dst),131072):
+        stop=min(len(dst),start+131072)
+        base=dst[start:stop].astype(np.float32)/255.0
+        top=src[start:stop].astype(np.float32)/255.0
+        cb=base[:,:3];cs=top[:,:3]
+        if mode=='multiply':blend=cb*cs
+        elif mode=='screen':blend=1-(1-cb)*(1-cs)
+        elif mode=='overlay':blend=np.where(cb<=.5,2*cb*cs,1-2*(1-cb)*(1-cs))
+        elif mode=='darken':blend=np.minimum(cb,cs)
+        elif mode=='lighten':blend=np.maximum(cb,cs)
+        elif mode=='difference':blend=np.abs(cb-cs)
+        elif mode=='add':blend=np.minimum(1,cb+cs)
+        else:raise ValueError(f'Modalità fusione non valida: {mode}')
+        ab=base[:,3:4];ass=top[:,3:4]
+        alpha=ass+ab*(1-ass)
+        premultiplied=(1-ass)*ab*cb+(1-ab)*ass*cs+ab*ass*blend
+        rgb=np.divide(premultiplied,alpha,out=np.zeros_like(premultiplied),where=alpha>1e-8)
+        output[start:stop,:3]=np.rint(np.clip(rgb,0,1)*255).astype(np.uint8)
+        output[start:stop,3]=np.rint(np.clip(alpha[:,0],0,1)*255).astype(np.uint8)
+    destination.paste(Image.fromarray(output.reshape(destination.height,destination.width,4)))
 
 @dataclass
 class Clipboard:
@@ -307,10 +483,22 @@ def color_intensity_layer_selection(layer,canvas_size,document_point):
     mask.paste(local_mask,(left,top))
     return sample,mask
 
-def _feather_mask_patch(mask,bounds,canvas_size,radius):
+def _feather_mask(mask,radius,intensity,sharpness=0):
+    intensity=max(1,min(100,int(intensity)))
+    result=mask
+    if radius>0:
+        blurred=mask.filter(ImageFilter.GaussianBlur(radius))
+        result=blurred if intensity==100 else Image.blend(mask,blurred,intensity/100)
+    sharpness=max(0,min(100,int(sharpness)))
+    if not sharpness:return result
+    # Narrow the transition around 50% coverage without shifting its midpoint.
+    gain=100/max(100-sharpness,0.25)
+    return result.point([max(0,min(255,round(127.5+(v-127.5)*gain))) for v in range(256)])
+
+def _feather_mask_patch(mask,bounds,canvas_size,radius,intensity=100,sharpness=0):
     """Feather a wand component while keeping enough zero padding around its edge."""
     radius=float(radius)
-    if radius<=0 or bounds is None:return mask,bounds
+    if (radius<=0 and not sharpness) or bounds is None:return mask,bounds
     x0,y0,x1,y1=map(int,bounds)
     if x1<=x0 or y1<=y0:return mask,bounds
     if mask.size==canvas_size:patch=mask.crop((x0,y0,x1,y1))
@@ -320,7 +508,7 @@ def _feather_mask_patch(mask,bounds,canvas_size,radius):
     right=min(canvas_size[0],x1+margin);bottom=min(canvas_size[1],y1+margin)
     padded=Image.new('L',(right-left,bottom-top),0)
     padded.paste(patch,(x0-left,y0-top))
-    feathered=padded.filter(ImageFilter.GaussianBlur(radius))
+    feathered=_feather_mask(padded,radius,intensity,sharpness)
     local_bounds=feathered.getbbox()
     if local_bounds is None:return Image.new('L',(0,0)),None
     bx0,by0,bx1,by1=local_bounds
@@ -393,10 +581,18 @@ class Document:
             self._selection_overflow=snapshot[4] if len(snapshot)>4 else {}
             self.changed(composition=False,preserve_selection_overflow=True)
             return True
-        before=(self.size,tuple((layer.identity,id(layer.pixels),layer.x,layer.y,layer.visible,layer.opacity) for layer in self.layers))
+        before=(self.size,tuple((layer.identity,id(layer.pixels),layer.x,layer.y,layer.visible,layer.opacity,
+                                 layer.blend_mode,layer.lock_pixels,layer.lock_alpha,layer.lock_position,
+                                 layer.group_id,layer.group_name,layer.group_visible,layer.clipped_to_below,
+                                 json.dumps(layer.effects,sort_keys=True,separators=(',',':')))
+                                for layer in self.layers))
         self.layers,self.active,self.selection,self.size = snapshot[:4]
         self._selection_overflow=snapshot[4] if len(snapshot)>4 else {}
-        after=(self.size,tuple((layer.identity,id(layer.pixels),layer.x,layer.y,layer.visible,layer.opacity) for layer in self.layers))
+        after=(self.size,tuple((layer.identity,id(layer.pixels),layer.x,layer.y,layer.visible,layer.opacity,
+                                layer.blend_mode,layer.lock_pixels,layer.lock_alpha,layer.lock_position,
+                                layer.group_id,layer.group_name,layer.group_visible,layer.clipped_to_below,
+                                json.dumps(layer.effects,sort_keys=True,separators=(',',':')))
+                               for layer in self.layers))
         self.changed(composition=before!=after,preserve_selection_overflow=True)
         return True
 
@@ -406,6 +602,49 @@ class Document:
         result=pixels.copy()
         result.putalpha(pixels.getchannel('A').point(lambda a:round(a*layer.opacity/100)))
         return result
+
+    def _has_advanced_layers(self):
+        return any(layer.blend_mode not in ('normal','',None) or layer.clipped_to_below or
+                   not layer.group_visible or bool(getattr(layer,'effects',{})) for layer in self.layers)
+
+    def _composite_advanced(self,box=None,layers=None):
+        x0,y0,x1,y1=(0,0,*self.size) if box is None else tuple(map(int,box))
+        width,height=max(0,x1-x0),max(0,y1-y0)
+        canvas=Image.new('RGBA',(width,height),(0,0,0,0))
+        clip_base=np.zeros((height,width),dtype=np.uint8)
+        has_clip_base=False
+        for layer in self.layers if layers is None else layers:
+            styled=None;style_padding=0
+            if getattr(layer,'effects',None):
+                from layer_styles import render_layer_styles
+                styled,style_padding=render_layer_styles(layer.pixels,layer.effects)
+            source_x=layer.x-style_padding;source_y=layer.y-style_padding
+            source_width=styled.width if styled is not None else layer.pixels.width
+            source_height=styled.height if styled is not None else layer.pixels.height
+            left=max(x0,source_x);top=max(y0,source_y)
+            right=min(x1,source_x+source_width);bottom=min(y1,source_y+source_height)
+            visible=layer.visible and layer.group_visible and layer.opacity>0 and right>left and bottom>top
+            if not visible:
+                if not layer.clipped_to_below:
+                    clip_base.fill(0);has_clip_base=False
+                continue
+            local=(left-source_x,top-source_y,right-source_x,bottom-source_y)
+            source_pixels=styled if styled is not None else layer.pixels
+            source=self.display_pixels(layer,source_pixels.crop(local))
+            px0,py0=left-x0,top-y0;px1,py1=right-x0,bottom-y0
+            if layer.clipped_to_below:
+                if not has_clip_base:continue
+                alpha=np.asarray(source.getchannel('A'),dtype=np.uint16)
+                alpha=((alpha*clip_base[py0:py1,px0:px1].astype(np.uint16)+127)//255).astype(np.uint8)
+                source.putalpha(Image.fromarray(alpha))
+            elif not layer.clipped_to_below:
+                clip_base.fill(0)
+                clip_base[py0:py1,px0:px1]=np.asarray(source.getchannel('A'))
+                has_clip_base=True
+            target=canvas.crop((px0,py0,px1,py1))
+            _composite_blend(target,source,layer.blend_mode)
+            canvas.paste(target,(px0,py0))
+        return canvas
 
     def render_layer(self,layer=None,display=False):
         layer = self.layer if layer is None else layer
@@ -439,10 +678,25 @@ class Document:
         update them before scheduling a redraw, so the alias avoids a full RGBA
         copy while keeping the independent composite() contract for exports.
         """
+        if self._has_advanced_layers():return self.composite()
         top=self._opaque_covering_top_layer()
         return top.pixels if top is not None else self.composite()
 
     def composite(self):
+        if self._has_advanced_layers():
+            signature=tuple((layer.identity,id(layer.pixels),layer.pixels.size,layer.x,layer.y,
+                             layer.opacity,layer.visible,layer.blend_mode,layer.clipped_to_below,
+                             layer.group_id,layer.group_visible,
+                             json.dumps(getattr(layer,'effects',{}),sort_keys=True,separators=(',',':')))
+                            for layer in self.layers)
+            cached=self._composite_cache
+            if (cached is not None and cached[0]==signature and
+                    self._composite_cache_revision==self.composition_revision):
+                return cached[3].copy()
+            result=self._composite_advanced()
+            self._composite_cache=(signature,1,{len(self.layers):result.copy()},result)
+            self._composite_cache_revision=self.composition_revision
+            return result.copy()
         top=self._opaque_covering_top_layer()
         if top is not None:
             self._composite_cache=None
@@ -560,6 +814,7 @@ class Document:
 
     def composite_region(self,box,start=0,base=None):
         x0,y0,x1,y1=box
+        if self._has_advanced_layers():return self._composite_advanced(box)
         canvas=Image.new('RGBA',(x1-x0,y1-y0),(0,0,0,0)) if base is None else base.crop(box)
         for index in range(start,len(self.layers)):
             layer=self.layers[index]
@@ -579,6 +834,7 @@ class Document:
 
     def composite_region_from_changes(self,box,changed_indices,base_revision):
         """Recompose a damaged region from a valid prefix and advance the cache."""
+        if self._has_advanced_layers():return self.composite_region(box)
         cached=self._composite_cache
         indices=tuple(sorted(set(changed_indices or ())))
         if cached is not None and self._composite_cache_revision==self.composition_revision:
@@ -652,6 +908,8 @@ class Document:
             bounds=bounds_cache[key]
             if bounds is None:continue
             has_selection=True;layer=self.layers[index]
+            if layer.lock_pixels or layer.lock_alpha:
+                raise ValueError(f'Il livello «{layer.name}» è bloccato e non può essere cancellato.')
             left=max(bounds[0],layer.x);top=max(bounds[1],layer.y)
             right=min(bounds[2],layer.x+layer.pixels.width);bottom=min(bounds[3],layer.y+layer.pixels.height)
             if right<=left or bottom<=top:continue
@@ -676,6 +934,8 @@ class Document:
 
     def apply_mask(self,mask,corrected_rgb=None):
         layer = self.layer
+        if layer.lock_pixels or layer.lock_alpha:
+            raise ValueError(f'Il livello «{layer.name}» è bloccato e non può applicare una maschera.')
         box = (layer.x,layer.y,layer.x+layer.pixels.width,layer.y+layer.pixels.height)
         self.checkpoint()
         image = layer.pixels.copy()
@@ -719,6 +979,7 @@ class Document:
         if not valid.any(): raise ValueError('Il livello sorgente non contiene pixel visibili sulla tela.')
         distance,indices=distance_transform_edt(~valid,return_indices=True)
         layer=self.layer
+        if layer.lock_pixels:raise ValueError(f'Il livello «{layer.name}» è bloccato.')
         # Limit edits to the canvas overlap, respecting both layer offsets.
         x0,y0=max(0,layer.x),max(0,layer.y)
         x1,y1=min(self.size[0],layer.x+layer.pixels.width),min(self.size[1],layer.y+layer.pixels.height)
@@ -740,7 +1001,9 @@ class Document:
         self.selection=self.render_layer().getchannel('A')
         self.changed(composition=False)
 
-    def magic_selection(self,point,tolerance=32,contiguous=True,mode='replace',checkpoint=True,feather=0):
+    def magic_selection(self,point,tolerance=32,contiguous=True,mode='replace',checkpoint=True,feather=0,
+                        falloff=None,metric='rgb',criteria=('r','g','b'),feather_intensity=100,
+                        reference_limit=0,sample_reference=True,feather_sharpness=0):
         import cv2
         from engine import combine_selection
         x,y=map(int,point)
@@ -758,7 +1021,13 @@ class Document:
             if visible_pixels[y,x,3]>0:
                 pixels=visible_pixels;source_kind='composite'
         seed=tuple(int(v) for v in pixels[y,x,:3]);opaque=pixels[y,x,3]>0;tolerance=max(0,min(255,int(tolerance)))
-        match_key=(source_kind,seed if opaque else None,tolerance,bool(contiguous))
+        references=()
+        if reference_limit and falloff is not None:
+            if mode!='replace':
+                references=getattr(self.selection,'_wand_colors',())[:reference_limit]
+            if opaque and sample_reference and mode!='subtract' and len(references)<reference_limit:
+                references+= (seed,)
+        match_key=(source_kind,seed if opaque else None,tolerance,bool(contiguous),falloff,metric,criteria,references)
         cached=getattr(self,'_wand_match',None)
         cached_bounds=cached[2] if cached is not None else None
         cached_hit=(cached is not None and cached[0]==match_key and cached_bounds is not None and
@@ -766,6 +1035,11 @@ class Document:
                     cached[1].getpixel((x-cached_bounds[0],y-cached_bounds[1]))>0)
         if cached_hit:
             mask,mask_bounds=cached[1],cached[2]
+        elif opaque and (falloff is not None or criteria!=('r','g','b')):
+            strength=None if falloff is None else max(0,min(100,float(falloff)))
+            mask,mask_bounds=_weighted_wand(pixels,x,y,tolerance,strength,metric,contiguous,criteria,references)
+            self._wand_match=(match_key,mask,mask_bounds)
+            self._wand_feather_cache=None
         else:
             if not opaque:lo,hi=(0,0,0,0),(255,255,255,0)
             else:lo,hi=tuple(max(0,v-tolerance) for v in seed)+(1,),tuple(min(255,v+tolerance) for v in seed)+(255,)
@@ -779,16 +1053,18 @@ class Document:
                 self._wand_match=(match_key,mask,mask_bounds)
                 self._wand_feather_cache=None
         radius=max(0.0,float(feather))
-        if radius>0 and mask_bounds is not None:
+        if (radius>0 or feather_sharpness) and mask_bounds is not None:
+            feather_key=(radius,feather_intensity,feather_sharpness)
             feather_cache=getattr(self,'_wand_feather_cache',None)
-            if feather_cache is not None and feather_cache[0] is mask and feather_cache[1]==radius:
+            if feather_cache is not None and feather_cache[0] is mask and feather_cache[1]==feather_key:
                 mask,mask_bounds=feather_cache[2],feather_cache[3]
             else:
                 source_mask=mask
-                mask,mask_bounds=_feather_mask_patch(mask,mask_bounds,self.size,radius)
-                self._wand_feather_cache=(source_mask,radius,mask,mask_bounds)
+                mask,mask_bounds=_feather_mask_patch(mask,mask_bounds,self.size,radius,feather_intensity,feather_sharpness)
+                self._wand_feather_cache=(source_mask,feather_key,mask,mask_bounds)
         applied=getattr(self,'_wand_applied',None)
-        if applied is not None and applied[0] is mask and applied[1]==mode and applied[2] is self.selection:return False
+        refs_changed=getattr(self.selection,'_wand_colors',())!=references
+        if not refs_changed and applied is not None and applied[0] is mask and applied[1]==mode and applied[2] is self.selection:return False
         patch_in_place=False
         # Later samples in one drag already have an undo checkpoint; patch small regions in place
         # and bump selection_revision so the cached outline and preview are rebuilt.
@@ -802,7 +1078,7 @@ class Document:
             previous=self.selection.crop(bounds);region=mask
             patch=(ImageChops.lighter(previous,region) if mode=='add'
                    else ImageChops.darker(previous,ImageChops.invert(region)))
-            if ImageChops.difference(patch,previous).getbbox() is None:
+            if not refs_changed and ImageChops.difference(patch,previous).getbbox() is None:
                 self._wand_applied=(mask,mode,self.selection);return False
             if checkpoint:
                 result=self.selection.copy();result.paste(patch,bounds[:2])
@@ -822,10 +1098,11 @@ class Document:
                     unchanged=(bounds is None or
                                ImageChops.difference(result.crop(bounds),self.selection.crop(bounds)).getbbox() is None)
                 else:unchanged=ImageChops.difference(result,self.selection).getbbox() is None
-                if unchanged:
+                if unchanged and not refs_changed:
                     self._wand_applied=(mask,mode,self.selection);return False
         if checkpoint:self.checkpoint_selection()
         if not patch_in_place:self.selection=result
+        if self.selection is not None:self.selection._wand_colors=references
         self.changed(composition=False);self._wand_applied=(mask,mode,self.selection)
         key=(id(layer.pixels),layer.x,layer.y,self.size,self.composition_revision)
         self._wand_source=(key,layer.pixels,layer_pixels,visible_pixels)
@@ -865,6 +1142,8 @@ class Document:
     def move_selected_pixels(self,dx,dy,source_mask,source_offset,base_pixels,base_origin,checkpoint=True):
         """Cut selected coverage from a layer and move it, retaining off-canvas pixels."""
         layer=self.layer;dx,dy=int(dx),int(dy)
+        if layer.lock_pixels or layer.lock_alpha or layer.lock_position:
+            raise ValueError(f'Il livello «{layer.name}» è bloccato per lo spostamento dei pixel.')
         base_x,base_y=map(int,base_origin)
         if dx==0 and dy==0:
             if layer.pixels is base_pixels and (layer.x,layer.y)==(base_x,base_y):return False
@@ -909,13 +1188,15 @@ class Document:
         layer.pixels=result;layer.x,layer.y=union[:2];self.changed()
         return True
 
-    def feather_selection(self,radius,checkpoint=True):
+    def feather_selection(self,radius,checkpoint=True,intensity=100,sharpness=0):
         if self.selection is None: raise ValueError('Crea prima una selezione.')
         radius=float(radius)
         if radius<0: raise ValueError('La sfumatura non puÃƒÂ² essere negativa.')
-        if radius==0: return
+        if radius==0 and not sharpness:return
+        result=_feather_mask(self.selection,radius,intensity,sharpness)
+        if hasattr(self.selection,'_wand_colors'):result._wand_colors=self.selection._wand_colors
         if checkpoint:self.checkpoint_selection()
-        self.selection=self.selection.filter(ImageFilter.GaussianBlur(radius));self.changed(composition=False)
+        self.selection=result;self.changed(composition=False)
 
     def resize_selection(self,pixels,flatten=False):
         """Euclidean morphology with fractional coverage between pixel distances."""
@@ -1030,6 +1311,10 @@ class Document:
         if any(index<0 or index>=len(self.layers) for index in indices):
             raise ValueError('Selezione livelli non valida.')
         layers=[self.layers[index] for index in indices]
+        locked=next((layer for layer in layers if layer.lock_pixels or layer.lock_alpha or layer.lock_position),None)
+        if locked is not None:
+            reason='posizione' if locked.lock_position else 'pixel o trasparenza'
+            raise ValueError(f'Il livello «{locked.name}» è bloccato per {reason} e non può essere trasformato.')
         left=min(layer.x for layer in layers);top=min(layer.y for layer in layers)
         right=max(layer.x+layer.pixels.width for layer in layers)
         bottom=max(layer.y+layer.pixels.height for layer in layers)
@@ -1073,6 +1358,43 @@ class Document:
     def toggle_visible(self):
         self.checkpoint();self.layer.visible=not self.layer.visible;self.changed(invalidate_composite=False)
 
+    def group_layers(self,indices,name='Gruppo'):
+        indices=sorted(set(int(index) for index in indices))
+        if len(indices)<2:raise ValueError('Seleziona almeno due livelli da raggruppare.')
+        if any(index<0 or index>=len(self.layers) for index in indices):raise ValueError('Selezione livelli non valida.')
+        name=str(name).strip() or 'Gruppo'
+        self.checkpoint();group_id=uuid.uuid4().hex
+        for index in indices:
+            layer=self.layers[index]
+            layer.group_id=group_id;layer.group_name=name;layer.group_visible=True
+        self.changed(composition=False)
+        return group_id
+
+    def group_indices(self,group_id):
+        if not group_id:return []
+        return [index for index,layer in enumerate(self.layers) if layer.group_id==group_id]
+
+    def ungroup_layers(self,indices):
+        group_ids={self.layers[int(index)].group_id for index in indices
+                   if 0<=int(index)<len(self.layers) and self.layers[int(index)].group_id}
+        if not group_ids:return False
+        self.checkpoint()
+        for layer in self.layers:
+            if layer.group_id in group_ids:
+                layer.group_id='';layer.group_name='';layer.group_visible=True
+        self.changed(composition=False)
+        return True
+
+    def set_group_visible(self,group_id,visible):
+        indices=self.group_indices(group_id)
+        if not indices:return False
+        visible=bool(visible)
+        if all(self.layers[index].group_visible==visible for index in indices):return False
+        self.checkpoint()
+        for index in indices:self.layers[index].group_visible=visible
+        self.changed()
+        return True
+
     def reorder(self,up=True):
         target=self.active+(1 if up else -1)
         if not 0 <= target < len(self.layers): return
@@ -1081,6 +1403,7 @@ class Document:
         self.active=target;self.changed()
 
     def move(self,dx,dy):
+        if self.layer.lock_position:raise ValueError(f'Il livello «{self.layer.name}» ha la posizione bloccata.')
         self.layer.x += int(dx);self.layer.y += int(dy);self.changed()
 
     def merge_down(self):
@@ -1089,7 +1412,9 @@ class Document:
         if not top.visible or not bottom.visible:
             raise ValueError('Rendi visibili entrambi i livelli prima di unirli.')
         self.checkpoint()
-        pixels=self.render_layer(bottom,display=True);pixels.alpha_composite(self.render_layer(top,display=True))
+        pixels=(self._composite_advanced(layers=[bottom,top]) if self._has_advanced_layers()
+                else self.render_layer(bottom,display=True))
+        if not self._has_advanced_layers():pixels.alpha_composite(self.render_layer(top,display=True))
         merged=Layer(bottom.name,pixels)
         self.layers[self.active-1:self.active+1]=[merged];self.active-=1;self.changed()
 
@@ -1099,7 +1424,9 @@ class Document:
         if not bottom.visible or not top.visible:
             raise ValueError('Rendi visibili entrambi i livelli prima di unirli.')
         self.checkpoint()
-        pixels=self.render_layer(bottom,display=True);pixels.alpha_composite(self.render_layer(top,display=True))
+        pixels=(self._composite_advanced(layers=[bottom,top]) if self._has_advanced_layers()
+                else self.render_layer(bottom,display=True))
+        if not self._has_advanced_layers():pixels.alpha_composite(self.render_layer(top,display=True))
         merged=Layer(bottom.name,pixels)
         self.layers[self.active:self.active+2]=[merged];self.changed()
 
@@ -1108,8 +1435,17 @@ class Document:
         if len(indices)<2: raise ValueError('Seleziona almeno due livelli con Ctrl.')
         if not all(0<=index<len(self.layers) for index in indices): raise ValueError('Selezione livelli non valida.')
         if any(not self.layers[index].visible for index in indices): raise ValueError('Rendi visibili tutti i livelli selezionati prima di unirli.')
-        pixels=Image.new('RGBA',self.size,(0,0,0,0))
-        for index in indices: pixels.alpha_composite(self.render_layer(self.layers[index],display=True))
+        selected_layers=[self.layers[index] for index in indices]
+        if any(layer.clipped_to_below for layer in selected_layers):
+            for index in indices:
+                if self.layers[index].clipped_to_below and index>0 and index-1 not in indices:
+                    raise ValueError('Seleziona anche il livello base prima di unire un livello ritagliato.')
+        if any(layer.blend_mode not in ('normal','',None) or layer.clipped_to_below or
+               not layer.group_visible for layer in selected_layers):
+            pixels=self._composite_advanced(layers=selected_layers)
+        else:
+            pixels=Image.new('RGBA',self.size,(0,0,0,0))
+            for layer in selected_layers:pixels.alpha_composite(self.render_layer(layer,display=True))
         self.checkpoint();highest=indices[-1];selected=set(indices)
         position=sum(index not in selected for index in range(highest))
         remaining=[layer for index,layer in enumerate(self.layers) if index not in selected]
@@ -1127,6 +1463,7 @@ class Document:
         self.active=indices[0];self.changed()
 
     def adjusted_pixels(self,brightness=0,contrast=0,vibrance=0,red=0,green=0,blue=0,balance=None,preserve_luminosity=True,tonal_adjustments=None,preview_max=None):
+        if self.layer.lock_pixels:raise ValueError(f'Il livello «{self.layer.name}» è bloccato.')
         source=self.layer.pixels
         if preview_max and max(source.size)>preview_max:
             factor=preview_max/max(source.size);source=source.resize(tuple(max(1,round(v*factor)) for v in source.size),Image.Resampling.BILINEAR)
@@ -1189,9 +1526,11 @@ class Document:
         result=self.adjusted_pixels(**parameters)
         self.checkpoint();self.layer.pixels=result;self.changed()
 
-    def fill(self,color='#000000',opacity=100,point=None,tolerance=32,contiguous=True):
+    def fill(self,color='#000000',opacity=100,point=None,tolerance=32,contiguous=True,gradient=None,end=None):
         from PIL import ImageColor
         from scipy.ndimage import label
+        layer=self.layer
+        if layer.lock_pixels:raise ValueError(f'Il livello «{layer.name}» è bloccato.')
         mask=Image.new('L',self.size,255)
         if point is not None:
             pixels=np.asarray(self.render_layer());x,y=map(int,point)
@@ -1205,25 +1544,75 @@ class Document:
                 components,_=label(matches);matches=components==components[y,x]
             mask=Image.fromarray(matches.astype(np.uint8)*255)
         if self.selection is not None: mask=ImageChops.multiply(mask,self.selection)
-        layer=self.layer;box=(layer.x,layer.y,layer.x+layer.pixels.width,layer.y+layer.pixels.height)
+        box=(layer.x,layer.y,layer.x+layer.pixels.width,layer.y+layer.pixels.height)
         coverage=mask.crop(box).point(lambda a:round(a*max(0,min(100,float(opacity)))/100))
         if coverage.getbbox() is None: return 0
-        overlay=Image.new('RGBA',layer.pixels.size,ImageColor.getrgb(color)+(255,));overlay.putalpha(coverage)
-        result=Image.alpha_composite(layer.pixels,overlay)
+        if gradient:
+            from fill_gradient import render
+            def local(p):return None if p is None else (p[0]-layer.x,p[1]-layer.y)
+            overlay=render(layer.pixels.size,coverage.getbbox(),gradient,local(point),local(end))
+            coverage=ImageChops.multiply(coverage,overlay.getchannel('A'))
+        if layer.lock_alpha:
+            original=np.asarray(layer.pixels,dtype=np.uint8)
+            amount=np.asarray(coverage,dtype=np.float32)/255
+            amount*=original[:,:,3]>0
+            rgb=np.asarray(overlay.convert('RGB') if gradient else ImageColor.getrgb(color),dtype=np.float32)
+            data=original.copy();data[:,:,:3]=np.rint(original[:,:,:3]*(1-amount[:,:,None])+rgb*amount[:,:,None]).astype(np.uint8)
+            result=Image.fromarray(data)
+        else:
+            if not gradient:overlay=Image.new('RGBA',layer.pixels.size,ImageColor.getrgb(color)+(255,))
+            overlay.putalpha(coverage)
+            result=Image.alpha_composite(layer.pixels,overlay)
         count=int(np.any(np.asarray(result)!=np.asarray(layer.pixels),axis=2).sum())
         if count:
             self.checkpoint();layer.pixels=result;self.changed()
         return count
 
-    def paint(self,point,radius,erase=True,previous=None,opacity=100,hardness=100,color='#000000',inplace=False,stroke_state=None,tip='Rotonda',spacing=0,flow=100):
+    def paint(self,point,radius,erase=True,previous=None,opacity=100,hardness=100,color='#000000',inplace=False,stroke_state=None,tip='Rotonda',spacing=0,flow=100,palette=(),weights=(),tip_gradient=None,feather=0,options=None):
         from PIL import ImageColor
-        layer=self.layer;radius=max(1,int(radius));self.last_dirty_box=None
+        layer=self.layer;radius=max(0.5,float(radius));self.last_dirty_box=None
+        if layer.lock_pixels:raise ValueError(f'Il livello «{layer.name}» è bloccato.')
+        if erase and layer.lock_alpha:
+            raise ValueError(f'La trasparenza del livello «{layer.name}» è bloccata.')
         px,py=point[0]-layer.x,point[1]-layer.y
         start=(previous[0]-layer.x,previous[1]-layer.y) if previous is not None else (px,py)
-        x0=max(0,int(min(start[0],px)-radius-1));y0=max(0,int(min(start[1],py)-radius-1))
-        x1=min(layer.pixels.width,int(max(start[0],px)+radius+2));y1=min(layer.pixels.height,int(max(start[1],py)+radius+2))
+        pad=radius
+        if tip=='Quadrata' and previous is not None:
+            segment_length=math.hypot(px-start[0],py-start[1])
+            if segment_length>1e-9:
+                # The square nib rotates with the stroke direction; its axis-aligned
+                # bounds grow to sqrt(2) radii on a 45-degree stroke.
+                pad=radius*(abs(px-start[0])+abs(py-start[1]))/segment_length
+        blur_pad=math.ceil(radius*feather/125) if feather else 0
+        dynamic=options and dynamics.active(options)
+        reach=radius
+        if dynamic:
+            reach=radius*math.sqrt(2)
+            pad=reach*(1+options['scatter']/50)
+            if not spacing:spacing=12
+        pad+=blur_pad
+        x0=max(0,int(math.floor(min(start[0],px)-pad-1)))
+        y0=max(0,int(math.floor(min(start[1],py)-pad-1)))
+        x1=min(layer.pixels.width,int(math.ceil(max(start[0],px)+pad+2)))
+        y1=min(layer.pixels.height,int(math.ceil(max(start[1],py)+pad+2)))
         if x1<=x0 or y1<=y0: return
         spacing=max(0,min(200,float(spacing)));flow=max(0,min(100,float(flow)))/100
+        # A low-flow brush must not accumulate once per operating-system mouse
+        # event: event frequency varies with hardware and would make the same
+        # path visibly darker. Use the same minimum dab spacing as the brush
+        # preview whenever the user leaves spacing at its continuous setting.
+        if erase:tip_gradient=None
+        image_tip=library.image_sampled(tip)
+        multicolor=bool(palette or tip_gradient or image_tip) and not erase
+        if multicolor:
+            colors=[tip_gradient] if tip_gradient else (palette if not image_tip else [])
+            weights=() if tip_gradient else weights
+            if weights:distribution=np.cumsum(weights)
+            if not spacing:spacing=34 if image_tip else 25
+        if feather and not spacing:spacing=10
+        textured=library.sampled(tip)
+        if textured:spacing=max(spacing,3)
+        if spacing==0 and flow<1:spacing=12.0
         if stroke_state is None and (spacing>0 or flow<1):
             stroke_state={'base':layer.pixels.copy(),'coverage':{},'tile_size':32,
                           'spacing_residual':0.0,'dab_count':0,'dab_work':0}
@@ -1236,41 +1625,122 @@ class Document:
                 spaced_centers=[(px,py)];stroke_state['spacing_residual']=0.0
             else:
                 segment_length=math.hypot(px-start[0],py-start[1])
-                residual=float(stroke_state.get('spacing_residual',0.0))
-                first=spacing_step-residual if residual>1e-6 else spacing_step
-                count=max(0,int(math.floor((segment_length-first)/spacing_step))+1)
-                estimated_work=count*(2*radius+3)**2
-                if (stroke_state.get('spacing_degraded') or count>256 or estimated_work>8_000_000
-                        or stroke_state.get('dab_work',0)+estimated_work>16_000_000):
-                    # PhotoCraft's paint issue #11136 documents how tiny spacing
-                    # can explode into thousands of expensive dabs. Use the old
-                    # bounded capsule rasterizer for pathological input segments.
-                    spaced_centers=None;stroke_state['spacing_residual']=0.0
-                    stroke_state['spacing_degraded']=True
+                if segment_length<=1e-9:
+                    # A stationary pointer is still another dab, so low-flow
+                    # airbrush strokes continue to build opacity while held.
+                    spaced_centers=[(px,py)]
                 else:
-                    spaced_centers=[]
-                    if count:
-                        for index in range(count):
-                            distance=first+index*spacing_step
-                            ratio=distance/max(segment_length,1e-12)
-                            spaced_centers.append((start[0]+(px-start[0])*ratio,start[1]+(py-start[1])*ratio))
-                    stroke_state['spacing_residual']=(residual+segment_length)%spacing_step
-                    stroke_state['dab_work']=stroke_state.get('dab_work',0)+estimated_work
+                    residual=float(stroke_state.get('spacing_residual',0.0))
+                    first=spacing_step-residual if residual>1e-6 else spacing_step
+                    count=max(0,int(math.floor((segment_length-first)/spacing_step))+1)
+                    estimated_work=count*(2*radius+3)**2
+                    if not dynamic and not textured and not multicolor and (stroke_state.get('spacing_degraded') or count>256 or estimated_work>8_000_000
+                            or stroke_state.get('dab_work',0)+estimated_work>16_000_000):
+                        # PhotoCraft's paint issue #11136 documents how tiny spacing
+                        # can explode into thousands of expensive dabs. Use the old
+                        # bounded capsule rasterizer for pathological input segments.
+                        spaced_centers=None;stroke_state['spacing_residual']=0.0
+                        stroke_state['spacing_degraded']=True
+                    else:
+                        spaced_centers=[]
+                        if count:
+                            for index in range(count):
+                                distance=first+index*spacing_step
+                                ratio=distance/max(segment_length,1e-12)
+                                spaced_centers.append((start[0]+(px-start[0])*ratio,start[1]+(py-start[1])*ratio))
+                        stroke_state['spacing_residual']=(residual+segment_length)%spacing_step
+                        stroke_state['dab_work']=stroke_state.get('dab_work',0)+estimated_work
             if spaced_centers is not None and not spaced_centers:return
         if spaced_centers is None:
             yy,xx=np.mgrid[y0:y1,x0:x1]
         else:
             coverage=np.zeros((y1-y0,x1-x0),dtype=np.float32)
-            for cx,cy in spaced_centers:
-                dab_x0=max(x0,int(math.floor(cx-radius-1)));dab_y0=max(y0,int(math.floor(cy-radius-1)))
-                dab_x1=min(x1,int(math.ceil(cx+radius+2)));dab_y1=min(y1,int(math.ceil(cy+radius+2)))
+            if multicolor:
+                from fill_gradient import render
+                n=min(512,max(2,round(radius*2)))
+                premul=np.zeros(coverage.shape+(3,),dtype=np.float32)
+                if 'palette_rng' not in stroke_state:stroke_state['palette_rng']=np.random.default_rng()
+                rng=stroke_state['palette_rng']
+                cache=stroke_state.setdefault('inks',{})
+            if dynamic:
+                if 'dynamics_rng' not in stroke_state:stroke_state['dynamics_rng']=np.random.default_rng()
+                effects_rng=stroke_state['dynamics_rng']
+                direction=math.atan2(py-start[1],px-start[0])
+                count=options['count']
+                if count>1:
+                    low=max(1,count-round((count-1)*options['count_jitter']/100))
+                    counts=effects_rng.integers(low,count+1,size=len(spaced_centers))
+                    spaced_centers=[point for point,k in zip(spaced_centers,counts) for _ in range(k)]
+            base_radius=radius
+            for index,(cx,cy) in enumerate(spaced_centers,stroke_state.get('dab_count',0)):
+                if multicolor:
+                    if image_tip:
+                        source=tip
+                    else:
+                        shade=distribution.searchsorted(rng.integers(100),side='right') if weights else rng.integers(len(colors))
+                        source=colors[shade]
+                        if shade not in cache:
+                            cache[shade]=(np.asarray(render((n,n),(0,0,n,n),source)) if isinstance(source,dict)
+                                          else np.asarray(ImageColor.getrgb(source),dtype=np.float32))
+                if dynamic:
+                    cx,cy,radius,angle,factor=dynamics.transform(options,effects_rng,index,direction,base_radius,cx,cy)
+                dab_x0=max(x0,int(math.floor(cx-reach-1-blur_pad)));dab_y0=max(y0,int(math.floor(cy-reach-1-blur_pad)))
+                dab_x1=min(x1,int(math.ceil(cx+reach+2+blur_pad)));dab_y1=min(y1,int(math.ceil(cy+reach+2+blur_pad)))
                 if dab_x1<=dab_x0 or dab_y1<=dab_y0:continue
-                yy,xx=np.mgrid[dab_y0:dab_y1,dab_x0:dab_x1]
-                if tip=='Quadrata':distance=np.maximum(np.abs(xx-cx),np.abs(yy-cy))/radius
+                if image_tip:
+                    yy,xx=np.ogrid[dab_y0:dab_y1,dab_x0:dab_x1]
+                else:
+                    yy,xx=np.mgrid[dab_y0:dab_y1,dab_x0:dab_x1]
+                if dynamic:
+                    orig_x,orig_y=xx,yy
+                    cos,sin=math.cos(angle),math.sin(angle)
+                    xx,yy=(cx+((orig_x-cx)*cos+(orig_y-cy)*sin)*(1-2*options['flip_x']),
+                           cy+((orig_y-cy)*cos-(orig_x-cx)*sin)*(1-2*options['flip_y'])*100/options['roundness'])
+                rgba_dab=library.imprint_rgba(tip,xx-cx,yy-cy,radius) if image_tip else None
+                if image_tip:
+                    dab=rgba_dab[:,:,3].astype(np.float32)/255
+                elif textured:
+                    dab=library.imprint(tip,xx-cx,yy-cy,radius,hardness,index)
+                elif tip=='Quadrata':distance=np.maximum(np.abs(xx-cx),np.abs(yy-cy))/radius
                 elif tip=='Diamante':distance=(np.abs(xx-cx)+np.abs(yy-cy))/radius
-                else:distance=np.hypot(xx-cx,yy-cy)/radius
-                h=max(0,min(100,float(hardness)))/100
-                dab=(distance<=1).astype(np.float32) if h==1 else np.clip((1-distance)/(1-h),0,1)
+                elif tip=='Calligrafica':
+                    diagonal=math.sqrt(.5)
+                    major=(xx-cx+yy-cy)*diagonal/radius
+                    minor=(-xx+cx+yy-cy)*diagonal
+                    major=major*radius
+                    dab=calligraphic_tip_coverage(major,minor,radius,hardness)
+                else:
+                    distance=np.hypot(xx-cx,yy-cy)/radius
+                    dab=brush_coverage(distance,radius,hardness)
+                if tip=='Quadrata' or tip=='Diamante':dab=brush_coverage(distance,radius,hardness)
+                if dynamic:
+                    dab=dynamics.texture(dab*factor,orig_x,orig_y,options,effects_rng)
+                    if multicolor and not image_tip:
+                        xx=cx+(xx-cx)*base_radius/radius
+                        yy=cy+(yy-cy)*base_radius/radius
+                if feather:
+                    from scipy.ndimage import gaussian_filter
+                    sigma=max(.2,radius*feather/500)
+                    dab=gaussian_filter(dab.astype(np.float32),sigma,mode='constant')
+                if multicolor:
+                    region=np.s_[dab_y0-y0:dab_y1-y0,dab_x0-x0:dab_x1-x0]
+                    if image_tip:
+                        # Keep the sampled RGB view as uint8; NumPy promotes it
+                        # during the premultiplied blend, avoiding a full-size
+                        # float32 copy for every realistic image dab.
+                        rgb=rgba_dab[:,:,:3]
+                    else:
+                        rgb=cache[shade]
+                    if isinstance(source,dict):
+                        rgba=rgb[np.clip(np.floor((yy-cy)*min(1,256/base_radius)+n/2).astype(int),0,n-1),
+                                 np.clip(np.floor((xx-cx)*min(1,256/base_radius)+n/2).astype(int),0,n-1)]
+                        dab=dab*(rgba[:,:,3]/255.)
+                        rgb=rgba[:,:,:3]
+                    alpha=(dab*flow).astype(np.float32)
+                    premul[region]*=(1-alpha[:,:,None])
+                    premul[region]+=rgb*alpha[:,:,None]
+                    coverage[region]+=alpha*(1-coverage[region])
+                    continue
                 if flow<1:
                     coverage_slice=coverage[dab_y0-y0:dab_y1-y0,dab_x0-x0:dab_x1-x0]
                     np.subtract(1.0,coverage_slice,out=coverage_slice)
@@ -1294,13 +1764,27 @@ class Document:
         elif spaced_centers is None and tip=='Diamante':
             t=np.clip(((xx-start[0])*dx+(yy-start[1])*dy)/length,0,1) if length else 0
             distance=(np.abs(xx-(start[0]+t*dx))+np.abs(yy-(start[1]+t*dy)))/radius
+        elif spaced_centers is None and tip=='Calligrafica':
+            diagonal=math.sqrt(.5)
+            segment_major=(dx+dy)*diagonal
+            segment_minor=(-dx+dy)*diagonal
+            from_start_x=xx-start[0];from_start_y=yy-start[1]
+            major_from_start=(from_start_x+from_start_y)*diagonal
+            minor_from_start=(-from_start_x+from_start_y)*diagonal
+            aspect=0.35
+            metric_dx=segment_major/radius;metric_dy=segment_minor/(radius*aspect)
+            metric_x=major_from_start/radius;metric_y=minor_from_start/(radius*aspect)
+            metric_length=metric_dx*metric_dx+metric_dy*metric_dy
+            t=np.clip((metric_x*metric_dx+metric_y*metric_dy)/metric_length,0,1) if metric_length else 0
+            major=major_from_start-t*segment_major
+            minor=minor_from_start-t*segment_minor
+            coverage=calligraphic_tip_coverage(major,minor,radius,hardness)
         elif spaced_centers is None:
             t=np.clip(((xx-start[0])*dx+(yy-start[1])*dy)/length,0,1) if length else 0
             distance=np.sqrt((xx-(start[0]+t*dx))**2+(yy-(start[1]+t*dy))**2)/radius
-        if spaced_centers is None:
-            h=max(0,min(100,float(hardness)))/100
-            coverage=(distance<=1).astype(np.float32) if h==1 else np.clip((1-distance)/(1-h),0,1)
-        if self.selection is not None:
+        if spaced_centers is None and tip!='Calligrafica':
+            coverage=brush_coverage(distance,radius,hardness)
+        if self.selection is not None and not multicolor:
             box=(x0+layer.x,y0+layer.y,x1+layer.x,y1+layer.y)
             coverage*=np.asarray(self.selection.crop(box),dtype=np.float32)/255
         tile_box=(x0,y0,x1,y1)
@@ -1319,27 +1803,65 @@ class Document:
                     if accumulated is None:
                         accumulated=np.zeros((bottom-top,right-left),dtype=np.uint8);coverage_tiles[key]=accumulated
                     tile_slice=(slice(iy0-top,iy1-top),slice(ix0-left,ix1-left))
-                    incoming=np.rint(coverage[iy0-y0:iy1-y0,ix0-x0:ix1-x0]*255).astype(np.uint8)
-                    if flow_baked:
-                        # ``coverage`` already contains the union of individual
-                        # dabs at the selected flow; this combines it with earlier
-                        # events in the same stroke.
-                        pass
-                    elif flow<1:
-                        incoming=np.rint(incoming.astype(np.float32)*flow).astype(np.uint8)
-                    target=accumulated[tile_slice]
-                    if not np.any(incoming):continue
-                    if flow_baked or (flow<1 and np.any(incoming)):
-                        target[:]=255-((255-target.astype(np.uint16))*(255-incoming.astype(np.uint16))+127)//255
+                    region=np.s_[iy0-y0:iy1-y0,ix0-x0:ix1-x0]
+                    if multicolor:
+                        alpha=coverage[region]
+                        if not np.any(alpha):continue
+                        tiles=stroke_state.setdefault('color_tiles',{})
+                        if key not in tiles:
+                            tiles[key]=np.zeros(accumulated.shape+(4,),dtype=np.float32)
+                        tile=tiles[key]
+                        dest=tile[tile_slice]
+                        dest*=1-alpha[:,:,None]
+                        dest[:,:,:3]+=premul[region]
+                        dest[:,:,3]+=alpha
+                        ink=np.clip(np.rint(tile[:,:,:3]/np.maximum(tile[:,:,3:],1e-8)),0,255).astype(np.uint8)
+                        mask=tile[:,:,3]*paint_opacity
+                        if self.selection is not None:
+                            bounds=(left+layer.x,top+layer.y,right+layer.x,bottom+layer.y)
+                            mask*=np.asarray(self.selection.crop(bounds),dtype=np.float32)/255
                     else:
-                        if not np.any(incoming>target):continue
-                        np.maximum(target,incoming,out=target)
-                    mask=accumulated.astype(np.float32)/255*paint_opacity
-                    data=np.asarray(stroke_state['base'].crop((left,top,right,bottom))).copy()
+                        incoming=np.rint(coverage[region]*255).astype(np.uint8)
+                        if flow_baked:
+                            # ``coverage`` already contains the union of individual
+                            # dabs at the selected flow; this combines it with earlier
+                            # events in the same stroke.
+                            pass
+                        elif flow<1:
+                            incoming=np.rint(incoming.astype(np.float32)*flow).astype(np.uint8)
+                        target=accumulated[tile_slice]
+                        if not np.any(incoming):continue
+                        if flow_baked or (flow<1 and np.any(incoming)):
+                            target[:]=255-((255-target.astype(np.uint16))*(255-incoming.astype(np.uint16))+127)//255
+                        else:
+                            if not multicolor and not np.any(incoming>target):continue
+                            np.maximum(target,incoming,out=target)
+                        mask=accumulated.astype(np.float32)/255*paint_opacity
+                    if image_tip:
+                        base_tiles=stroke_state.setdefault('base_tiles',{})
+                        if key not in base_tiles:
+                            base_tiles[key]=np.asarray(
+                                stroke_state['base'].crop((left,top,right,bottom)),dtype=np.uint8).copy()
+                        data=base_tiles[key].copy()
+                    else:
+                        data=np.asarray(stroke_state['base'].crop((left,top,right,bottom))).copy()
+                    if not multicolor and not erase:
+                        ink=(library.confetti_rgb(left,top,right-left,bottom-top,radius*2)
+                             if tip=='Confetti' else ImageColor.getrgb(color))
+                    if not erase and 'style_tiles' in stroke_state:
+                        raw=np.empty_like(data)
+                        raw[:,:,:3]=ink
+                        raw[:,:,3]=np.rint(mask*255).astype(np.uint8)
+                        stroke_state['style_tiles'][left,top]=Image.fromarray(raw)
                     if erase:
                         data[:,:,3]=np.rint(data[:,:,3]*(1-mask)).astype(np.uint8)
+                    elif layer.lock_alpha:
+                        amount=mask*(data[:,:,3]>0)
+                        old_alpha=data[:,:,3].copy();rgb=np.asarray(ink,dtype=np.float32)
+                        data[:,:,:3]=np.rint(data[:,:,:3]*(1-amount[:,:,None])+rgb*amount[:,:,None]).astype(np.uint8)
+                        data[:,:,3]=old_alpha
                     else:
-                        rgba=np.zeros(data.shape,dtype=np.uint8);rgba[:,:,:3]=ImageColor.getrgb(color)
+                        rgba=np.zeros(data.shape,dtype=np.uint8);rgba[:,:,:3]=ink
                         rgba[:,:,3]=np.rint(mask*255).astype(np.uint8)
                         data[:]=np.asarray(Image.alpha_composite(Image.fromarray(data),Image.fromarray(rgba)))
                     data[data[:,:,3]==0]=0
@@ -1354,6 +1876,11 @@ class Document:
         coverage=coverage*(max(0,min(100,float(opacity)))/100)
         if erase:
             local[:,:,3]=np.rint(local[:,:,3]*(1-coverage)).astype(np.uint8)
+        elif layer.lock_alpha:
+            amount=coverage*(local[:,:,3]>0);old_alpha=local[:,:,3].copy()
+            rgb=np.asarray(ImageColor.getrgb(color),dtype=np.float32)
+            local[:,:,:3]=np.rint(local[:,:,:3]*(1-amount[:,:,None])+rgb*amount[:,:,None]).astype(np.uint8)
+            local[:,:,3]=old_alpha
         else:
             rgba=np.zeros(local.shape,dtype=np.uint8);rgba[:,:,:3]=ImageColor.getrgb(color)
             rgba[:,:,3]=np.rint(coverage*255).astype(np.uint8)
@@ -1373,7 +1900,13 @@ class Document:
                 buffer=BytesIO();layer.pixels.save(buffer,format='PNG')
                 archive.writestr(filename,buffer.getvalue())
                 meta['layers'].append({'file':filename,'name':layer.name,'x':layer.x,'y':layer.y,
-                                       'visible':layer.visible,'identity':layer.identity,'opacity':layer.opacity})
+                                       'visible':layer.visible,'identity':layer.identity,'opacity':layer.opacity,
+                                       'blend_mode':layer.blend_mode,'lock_pixels':layer.lock_pixels,
+                                       'lock_alpha':layer.lock_alpha,'lock_position':layer.lock_position,
+                                       'group_id':layer.group_id,'group_name':layer.group_name,
+                                       'group_visible':layer.group_visible,
+                                       'clipped_to_below':layer.clipped_to_below,
+                                       'effects':layer.effects})
             if self.selection is not None:
                 buffer=BytesIO();self.selection.save(buffer,format='PNG')
                 archive.writestr('selection.png',buffer.getvalue());meta['selection']='selection.png'
@@ -1401,8 +1934,16 @@ class Document:
             for item in items:
                 with archive.open(item['file']) as stream:
                     with Image.open(stream) as image:pixels=image.convert('RGBA')
-                document.layers.append(Layer(str(item['name']),pixels,int(item['x']),int(item['y']),
-                                              bool(item['visible']),str(item['identity']),max(0,min(100,int(item.get('opacity',100))))))
+                blend_mode=str(item.get('blend_mode','normal'))
+                if blend_mode not in LAYER_BLEND_MODES:blend_mode='normal'
+                document.layers.append(Layer(
+                    str(item['name']),pixels,int(item['x']),int(item['y']),bool(item['visible']),
+                    str(item['identity']),max(0,min(100,int(item.get('opacity',100)))),blend_mode,
+                    bool(item.get('lock_pixels',False)),bool(item.get('lock_alpha',False)),
+                    bool(item.get('lock_position',False)),str(item.get('group_id','')),
+                    str(item.get('group_name','')),bool(item.get('group_visible',True)),
+                    bool(item.get('clipped_to_below',False)),
+                    effects=item.get('effects',{})))
             document.active=max(0,min(int(meta['active']),len(document.layers)-1))
             guides=meta.get('guides',{})
             if not isinstance(guides,dict):guides={}
