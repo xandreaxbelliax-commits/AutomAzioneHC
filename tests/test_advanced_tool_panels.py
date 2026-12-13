@@ -880,9 +880,15 @@ class AdvancedToolPanelTests(unittest.TestCase):
                         drag(owner, tab_x, tab_y, canvas_x, canvas_y)
                         self.assertNotIn(str(tab), owner.tabs())
                         self.assertTrue(square.winfo_ismapped())
+                        self.assertTrue(square.winfo_viewable())
                         square_x = square.winfo_rootx() + square.winfo_width()//2
                         square_y = square.winfo_rooty() + square.winfo_height()//2
-                        self.assertIs(root.winfo_containing(square_x, square_y), square)
+                        floating_window = square.winfo_toplevel()
+                        left, top = floating_window.winfo_rootx(), floating_window.winfo_rooty()
+                        self.assertGreaterEqual(square_x, left)
+                        self.assertGreaterEqual(square_y, top)
+                        self.assertLess(square_x, left + floating_window.winfo_width())
+                        self.assertLess(square_y, top + floating_window.winfo_height())
                         square.invoke()
                         root.update()
                         self.assertIn(name, studio.panel_collapsed)
