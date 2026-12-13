@@ -49,9 +49,12 @@ static class RegistrationHelper
 {
     const string ReleaseClassId = "{D15B9D2C-6A0B-46B9-8581-08959B5FB5F9}";
     const string ReleaseProgId = "AutomAzioneHC.Release.Project";
+    const string ReleaseApplicationPath = @"Software\Classes\Applications\AutomAzioneHC.exe";
     const string ThumbnailHandlerId = "{e357fccd-a995-4576-b01f-234630154e96}";
     const string ExpectedArcThumbSha256 = "C7BED8E30DCBC6A7FE8B8DC47C3B7CC445D4A6CC4CA792E523C7D1DC0A3C0865";
     const string BackupFileName = "installer-registry-backup-v1.json";
+    static readonly string[] SupportedImageExtensions =
+        { ".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff", ".gif", ".ico", ".avif" };
     const int Schema = 1;
     const int VcRedistMajor = 14;
     const int VcRedistMinor = 52;
@@ -147,12 +150,22 @@ static class RegistrationHelper
         string dll = Path.Combine(internals, "shell_preview", "native", "arcthumb.dll");
         string iconFile = Path.Combine(internals, "assets", "automazionehc.ico");
         string icon = "\"" + iconFile + "\",0";
+        string overlay = "\"" + exe + "\",0";
+        string openCommand = "\"" + exe + "\" \"%1\"";
         string clsidRoot = @"Software\Classes\CLSID\" + ReleaseClassId + @"\InprocServer32";
-        return new List<RegistryWrite>
+        var writes = new List<RegistryWrite>
         {
             new RegistryWrite(@"Software\Classes\" + ReleaseProgId, "", "Progetto AutomAzioneHC (Release)"),
             new RegistryWrite(@"Software\Classes\" + ReleaseProgId + @"\DefaultIcon", "", icon),
-            new RegistryWrite(@"Software\Classes\" + ReleaseProgId + @"\shell\open\command", "", "\"" + exe + "\" \"%1\""),
+            // Windows reads thumbnail TypeOverlay from the associated ProgID.
+            new RegistryWrite(@"Software\Classes\" + ReleaseProgId, "TypeOverlay", overlay),
+            new RegistryWrite(@"Software\Classes\" + ReleaseProgId + @"\shell\open\command", "", openCommand),
+            // Register the executable with Windows Open With for image formats. This does not
+            // change UserChoice; the user still chooses whether AutomAzioneHC is the default.
+            new RegistryWrite(ReleaseApplicationPath, "FriendlyAppName", "AutomAzioneHC"),
+            new RegistryWrite(ReleaseApplicationPath + @"\DefaultIcon", "", icon),
+            new RegistryWrite(ReleaseApplicationPath, "TypeOverlay", overlay),
+            new RegistryWrite(ReleaseApplicationPath + @"\shell\open\command", "", openCommand),
             new RegistryWrite(@"Software\Classes\.aahc\OpenWithProgids", ReleaseProgId, ""),
             new RegistryWrite(@"Software\Classes\.scontorno\OpenWithProgids", ReleaseProgId, ""),
             new RegistryWrite(clsidRoot, "", dll),
@@ -161,6 +174,9 @@ static class RegistrationHelper
             new RegistryWrite(@"Software\Classes\SystemFileAssociations\.aahc\ShellEx\" + ThumbnailHandlerId, "", ReleaseClassId),
             new RegistryWrite(@"Software\Classes\SystemFileAssociations\.aahc", "TypeOverlay", icon),
         };
+        foreach (string extension in SupportedImageExtensions)
+            writes.Add(new RegistryWrite(ReleaseApplicationPath + @"\SupportedTypes\" + extension, "", ""));
+        return writes;
     }
 
     static bool IsThumbnailWrite(RegistryWrite write)
@@ -175,13 +191,21 @@ static class RegistrationHelper
 
     static bool IsTypeOverlayWrite(RegistryWrite write)
     {
-        return String.Equals(write.Path, @"Software\Classes\SystemFileAssociations\.aahc", StringComparison.OrdinalIgnoreCase) &&
+        return (String.Equals(write.Path, @"Software\Classes\" + ReleaseProgId, StringComparison.OrdinalIgnoreCase) ||
+            String.Equals(write.Path, ReleaseApplicationPath, StringComparison.OrdinalIgnoreCase) ||
+            String.Equals(write.Path, @"Software\Classes\SystemFileAssociations\.aahc", StringComparison.OrdinalIgnoreCase)) &&
             String.Equals(write.Name, "TypeOverlay", StringComparison.OrdinalIgnoreCase);
+    }
+
+    static bool IsImageApplicationWrite(RegistryWrite write)
+    {
+        return String.Equals(write.Path, ReleaseApplicationPath, StringComparison.OrdinalIgnoreCase) ||
+            write.Path.StartsWith(ReleaseApplicationPath + @"\", StringComparison.OrdinalIgnoreCase);
     }
 
     static bool IsSharedPreviewWrite(RegistryWrite write)
     {
-        return IsThumbnailWrite(write) || IsTypeOverlayWrite(write);
+        return IsThumbnailWrite(write) || IsTypeOverlayWrite(write) || IsImageApplicationWrite(write);
     }
 
     static bool HasConflictingValue(RegistryWrite write)
@@ -190,12 +214,78 @@ static class RegistrationHelper
         return existing.Existed && (!existing.IsString || !String.Equals(existing.Value, write.Value, StringComparison.Ordinal));
     }
 
+    static bool HasBackupValue(RegistrationBackup backup, RegistryWrite write)
+    {
+        return backup.Values.Any(value =>
+            String.Equals(value.Path, write.Path, StringComparison.OrdinalIgnoreCase) &&
+            String.Equals(value.Name, write.Name, StringComparison.OrdinalIgnoreCase));
+    }
+
+    static void SaveBackupUpdate(string path, RegistrationBackup backup)
+    {
+        string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            var serializer = new DataContractJsonSerializer(typeof(RegistrationBackup));
+            using (FileStream stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                serializer.WriteObject(stream, backup);
+                stream.Flush(true);
+            }
+            if (!File.Exists(path)) throw new FileNotFoundException("Backup del Registro scomparso durante l'aggiornamento.", path);
+            File.Replace(temporary, path, null);
+        }
+        finally { if (File.Exists(temporary)) File.Delete(temporary); }
+    }
+
+    static List<RegistryWrite> AddMissingSharedRegistrations(string backupPath, RegistrationBackup backup,
+        List<RegistryWrite> candidates, List<RegistryWrite> writes)
+    {
+        bool changed = false;
+        bool imageApplicationConflict = candidates.Where(IsImageApplicationWrite)
+            .Where(candidate => !HasBackupValue(backup, candidate)).Any(HasConflictingValue);
+        foreach (RegistryWrite candidate in candidates.Where(IsSharedPreviewWrite))
+        {
+            if (HasBackupValue(backup, candidate)) continue;
+            if (IsImageApplicationWrite(candidate) && imageApplicationConflict) continue;
+
+            RegistryBackupValue previous = ReadValue(candidate.Path, candidate.Name);
+            if (previous.Existed && (!previous.IsString || !String.Equals(previous.Value, candidate.Value, StringComparison.Ordinal)))
+                continue;
+
+            backup.Values.Add(new RegistryValueBackup
+            {
+                Path = candidate.Path,
+                Name = candidate.Name,
+                Expected = candidate.Value,
+                Existed = previous.Existed,
+                PreviousValue = previous.Value
+            });
+            writes.Add(candidate);
+            changed = true;
+        }
+
+        if (!changed) return writes;
+
+        Dictionary<string, bool> previousKeys = backup.Keys.ToDictionary(key => key.Path, key => key.Existed, StringComparer.OrdinalIgnoreCase);
+        backup.Keys = ExpectedKeys(writes).Select(path =>
+        {
+            bool existed;
+            if (!previousKeys.TryGetValue(path, out existed)) existed = RegistryKeyExists(path);
+            return new RegistryKeyBackup { Path = path, Existed = existed };
+        }).ToList();
+        SaveBackupUpdate(backupPath, backup);
+        return writes;
+    }
+
     static List<RegistryWrite> SelectInstallWrites(List<RegistryWrite> candidates)
     {
         List<RegistryWrite> thumbnailWrites = candidates.Where(IsThumbnailWrite).ToList();
         bool preserveExistingThumbnailHandler = thumbnailWrites.Any(HasConflictingValue);
+        bool preserveExistingImageApplication = candidates.Where(IsImageApplicationWrite).Any(HasConflictingValue);
         return candidates.Where(write =>
             !(preserveExistingThumbnailHandler && IsThumbnailWrite(write)) &&
+            !(preserveExistingImageApplication && IsImageApplicationWrite(write)) &&
             !(IsTypeOverlayWrite(write) && HasConflictingValue(write))).ToList();
     }
 
@@ -340,6 +430,7 @@ static class RegistrationHelper
         {
             backup = LoadBackup(backupPath);
             writes = ValidateBackup(backup, installPath, candidates);
+            writes = AddMissingSharedRegistrations(backupPath, backup, candidates, writes);
         }
         else
         {

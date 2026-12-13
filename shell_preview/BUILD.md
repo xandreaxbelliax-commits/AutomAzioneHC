@@ -12,8 +12,11 @@ legacy install; its snapshot is stored in `%LOCALAPPDATA%\ScontornoStudio`.
 
 AutomAzioneHC uses `.aahc`. Its release pipeline is `../packaging/build-release.ps1`;
 the generated installer bundles `RegistrationHelper.exe` and registers the
-AutomAzioneHC ProgID, `.aahc` thumbnail handler, and badge per user. It also
-records existing values and restores only values it still owns at uninstall.
+AutomAzioneHC ProgID, `.aahc` thumbnail handler, and badge per user. It registers
+the app with Windows Open With for supported image formats and supplies the
+thumbnail badge when AutomAzioneHC is selected as the image-file handler. It does
+not set or change Windows' default-app choice. It records existing values and
+restores only values it still owns at uninstall.
 These actions are wired into the installer and still need a clean-profile
 runtime test. The standalone `Install-AAHC-Preview.ps1` and
 `Uninstall-AAHC-Preview.ps1` are legacy/manual recovery scripts, not the normal

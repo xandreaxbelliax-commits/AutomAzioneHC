@@ -2,12 +2,12 @@
 
 [Italian](CHANGELOG.md) · [English](CHANGELOG_EN.md)
 
-## 0.1.18 · 13 dicembre 2026 · candidata
+## 0.1.18 · 13 dicembre 2026
 
 - Completate le traduzioni delle etichette statiche di strumenti, pennelli, selezione, bacchetta, video, finestre e messaggi in tutte le 11 lingue; aggiunto un test che controlla la copertura dei cataloghi.
 - Aggiunte libreria pennelli, preset importabili e modificabili, pennelli componibili, dinamiche, combinazioni colore, gradienti e stabilizzazione del tratto.
 - Aggiunti stili livello copiabili, archivio cronologia nel progetto, gradienti per il riempimento, formati di esportazione aggiuntivi e miglioramenti a Marionetta e pannelli.
-- Questa candidata non è una release pubblica: attendere la prova manuale dell’installer prima di pubblicarla.
+- Registrata l’app per l’apertura di formati immagine comuni e aggiunto il badge del programma alle miniature quando AutomAzioneHC è l’app scelta; Windows mantiene la scelta dell’app predefinita all’utente.
 
 ## 0.1.17 · 4 dicembre 2026
 

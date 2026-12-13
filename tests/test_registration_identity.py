@@ -26,6 +26,15 @@ class ReleaseRegistrationIdentityTests(unittest.TestCase):
         self.assertIn("IsSharedPreviewWrite", source)
         self.assertIn("HasConflictingValue", source)
 
+    def test_release_registers_an_image_open_with_handler_and_thumbnail_badge(self):
+        source = (ROOT / "shell_preview" / "RegistrationHelper.cs").read_text(encoding="utf-8")
+
+        self.assertIn('const string ReleaseApplicationPath = @"Software\\Classes\\Applications\\AutomAzioneHC.exe";', source)
+        self.assertIn('new RegistryWrite(ReleaseApplicationPath, "TypeOverlay", overlay)', source)
+        self.assertIn('".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff", ".gif", ".ico", ".avif"', source)
+        self.assertIn('ReleaseApplicationPath + @"\\SupportedTypes\\" + extension', source)
+        self.assertIn("AddMissingSharedRegistrations", source)
+
     def test_uninstaller_compares_the_registered_path_with_its_install_directory(self):
         source = (ROOT / "packaging" / "AutomAzioneHC.nsi").read_text(encoding="utf-8")
 
