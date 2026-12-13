@@ -2,11 +2,11 @@
 
 [Italiano](INSTALLER-REQUIREMENTS.md) · [English](INSTALLER-REQUIREMENTS_EN.md)
 
-## Candidata 0.1.17
+## Candidata 0.1.18
 
-- File candidato: `AutomAzioneHC-Setup-0.1.17.exe` (build locale; non ancora pubblicata).
-- Dimensione: 313.875.970 byte. SHA-256: `D7C6D783C3573D6F9AD961EACCBE90FF4FAD556AC6596429FF0B1B9C42D2214C`.
-- La candidata 0.1.17 non è ancora pubblicata; la bozza GitHub 0.1.13 resta separata finché non termina la prova manuale.
+- File candidato: `AutomAzioneHC-Setup-0.1.18.exe` (build locale; non ancora pubblicata come release).
+- Dimensione: 315.943.457 byte. SHA-256: `0FEE62C65E26C08F0B37BD847FBF4DB6CE4CB98F4D8E193598EB91F2F1B8517A`.
+- Il sorgente 0.1.18 è stato caricato sul branch GitHub `feature/localizzazione-multilingua`; la release pubblica resta in attesa della prova manuale dell’installer.
 - Il pacchetto include l’app e gli avvisi di licenza, ma non include modelli IA o motori opzionali. Questi si scaricano dal programma solo dopo una scelta esplicita.
 
 ## Installazione per l’utente
@@ -31,7 +31,7 @@
 ## Verifiche e limiti
 
 - Controllo statico della sintassi dei moduli modificati completato.
-- Suite automatica completata: 369 test passati. Build PyInstaller e installer NSIS 3.13 completati.
-- Questa build non è stata installata di nuovo su un profilo Windows pulito durante la preparazione del rilascio; apertura, aggiornamento e disinstallazione vanno verificati sul pacchetto pubblicato.
+- Suite automatica completata: 525 test passati. Build PyInstaller e installer NSIS 3.13 completati.
+- Il candidato 0.1.18 non è stato installato di nuovo su un profilo Windows pulito durante la preparazione; apertura, aggiornamento e disinstallazione vanno provati dall’utente prima della release pubblica.
 - Le funzioni di generazione e modifica strutturale con IA non sono state testate a fondo; il programma mostra un avviso nelle rispettive finestre.
 - Il download e l’inferenza end-to-end di ogni componente opzionale non sono stati verificati con questo installer. Prima di usarli, consultare le fonti e le licenze nel file `THIRD_PARTY_COMPONENTS.md`.
