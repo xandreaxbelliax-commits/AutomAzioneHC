@@ -12,7 +12,7 @@ See [CHANGELOG_EN.md](CHANGELOG_EN.md) for changes in this version. The Italian 
 
 ## AutomAzioneHC Next — experimental preview
 
-The separate Rust/Python edition is in [AutomAzioneHC-Next](AutomAzioneHC-Next/README.md). Download the [Next 0.1.0-next.2 installer](https://github.com/xandreaxbelliax-commits/AutomAzioneHC/releases/tag/v0.1.0-next.2) from its prerelease. It installs alongside the stable edition. The release includes the installer and SHA-256 checksum.
+The separate Rust/Python edition is in [AutomAzioneHC-Next](AutomAzioneHC-Next/README.md). Download the [Next 0.1.0-next.3 installer](https://github.com/xandreaxbelliax-commits/AutomAzioneHC/releases/tag/v0.1.0-next.3) from its prerelease. It installs alongside the stable edition. The release includes the installer and SHA-256 checksum.
 
 ## Installation
 

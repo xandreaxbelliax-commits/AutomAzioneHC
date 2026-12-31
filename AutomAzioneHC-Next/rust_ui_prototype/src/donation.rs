@@ -1,4 +1,4 @@
-use eframe::egui::{self, Color32, Id, TextureHandle, TextureOptions, Vec2};
+use eframe::egui::{self, Align, Color32, Id, Layout, Rect, TextureHandle, TextureOptions, Vec2};
 
 const PAYPAL_URL: &str = "https://paypal.me/6Sh6in6";
 const DONATION_COPY: &str = concat!(
@@ -8,6 +8,43 @@ const DONATION_COPY: &str = concat!(
     "È facoltativo: puoi continuare senza donare.\n",
     "Niente paywall, niente ricatto cyberpunk."
 );
+
+fn donation_content(ui: &mut egui::Ui, qr: Option<&TextureHandle>, visit: &mut bool) -> (Rect, Rect) {
+    let tr = crate::localization::translate;
+    let width = ui.available_width();
+    let qr_size = width.min(180.0).max(1.0);
+    let gap = ui.spacing().item_spacing.x + 8.0;
+    let draw_qr = |ui: &mut egui::Ui, visit: &mut bool| {
+        ui.vertical_centered(|ui| {
+            if let Some(qr) = qr {
+                ui.add(egui::Image::new((qr.id(), Vec2::splat(qr_size))));
+            }
+            if ui.link("paypal.me/6Sh6in6").clicked() {
+                *visit = true;
+            }
+        }).response.rect
+    };
+    if width >= 480.0 {
+        let text_width = width - qr_size - gap;
+        ui.horizontal_top(|ui| {
+            let text = ui.allocate_ui_with_layout(Vec2::new(text_width, 0.0), Layout::top_down(Align::Min), |ui| {
+                ui.set_width(text_width);
+                ui.add(egui::Label::new(tr(DONATION_COPY)).wrap());
+            }).response.rect;
+            ui.add_space(8.0);
+            let image = ui.allocate_ui_with_layout(Vec2::new(qr_size, 0.0), Layout::top_down(Align::Center), |ui| {
+                ui.set_width(qr_size);
+                draw_qr(ui, visit);
+            }).response.rect;
+            (text, image)
+        }).inner
+    } else {
+        let text = ui.add(egui::Label::new(tr(DONATION_COPY)).wrap()).rect;
+        ui.add_space(10.0);
+        let image = draw_qr(ui, visit);
+        (text, image)
+    }
+}
 
 #[derive(Default)]
 pub struct DonationDialog {
@@ -48,31 +85,20 @@ impl DonationDialog {
             .id(Id::new("next.donation"))
             .open(&mut open)
             .collapsible(false)
-            .resizable(false)
-            .default_pos(center - Vec2::new(280.0, 155.0))
+            .resizable(true)
+            .default_width(600.0)
+            .min_width(300.0)
+            .default_pos(center - Vec2::new(300.0, 170.0))
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
-                ui.set_width(550.0);
                 ui.vertical_centered(|ui| {
-                    ui.label(egui::RichText::new(tr("Il programma è gratis e open source. Il caffè, purtroppo, no."))
-                        .strong().size(17.0).color(Color32::from_rgb(180, 95, 220)));
+                    ui.add(egui::Label::new(egui::RichText::new(tr("Il programma è gratis e open source. Il caffè, purtroppo, no."))
+                        .strong().size(17.0).color(Color32::from_rgb(180, 95, 220))).wrap());
                 });
                 ui.add_space(12.0);
-                ui.horizontal_top(|ui| {
-                    ui.allocate_ui(Vec2::new(340.0, 195.0), |ui| {
-                        ui.label(tr(DONATION_COPY));
-                    });
-                    ui.vertical_centered(|ui| {
-                        if let Some(qr) = &self.qr {
-                            ui.add(egui::Image::new((qr.id(), Vec2::splat(180.0))));
-                        }
-                        if ui.link("paypal.me/6Sh6in6").clicked() {
-                            visit = true;
-                        }
-                    });
-                });
+                donation_content(ui, self.qr.as_ref(), &mut visit);
                 ui.separator();
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     if ui.button(tr("Chiudi")).clicked() {
                         close = true;
                     }
@@ -107,5 +133,29 @@ mod tests {
         assert!(dialog.open);
         assert!(dialog.qr.is_some());
         assert!(dialog.error.is_none());
+    }
+
+    #[test]
+    fn donation_text_and_qr_do_not_overlap_in_any_language() {
+        let previous = crate::localization::current_language();
+        for (language, _) in crate::localization::supported_languages() {
+            assert!(crate::localization::set_current_language(&language));
+            for width in [300.0_f32, 479.0, 480.0, 600.0] {
+                let ctx = egui::Context::default();
+                let qr = ctx.load_texture(
+                    "test-qr",
+                    egui::ColorImage::filled([1, 1], Color32::WHITE),
+                    TextureOptions::LINEAR,
+                );
+                let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+                    ui.allocate_ui_with_layout(Vec2::new(width, 0.0), Layout::top_down(Align::Min), |ui| {
+                        ui.set_width(width);
+                        let (text, image) = donation_content(ui, Some(&qr), &mut false);
+                        assert!(!text.intersects(image), "{language} at {width}: {text:?} {image:?}");
+                    });
+                });
+            }
+        }
+        crate::localization::set_current_language(&previous);
     }
 }

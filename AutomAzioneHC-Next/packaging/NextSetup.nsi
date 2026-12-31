@@ -113,10 +113,10 @@ InstallDir "$LOCALAPPDATA\Programs\AutomAzioneHC-Next"
 SetOverwrite on
 ShowInstDetails show
 ShowUninstDetails show
-VIProductVersion "0.1.0.2"
+VIProductVersion "0.1.0.3"
 VIAddVersionKey "ProductName" "AutomAzioneHC Next"
 VIAddVersionKey "ProductVersion" "${APP_VERSION}"
-VIAddVersionKey "FileVersion" "0.1.0.2"
+VIAddVersionKey "FileVersion" "0.1.0.3"
 VIAddVersionKey "FileDescription" "AutomAzioneHC Next Setup"
 VIAddVersionKey "LegalCopyright" "AutomAzioneHC contributors"
 
