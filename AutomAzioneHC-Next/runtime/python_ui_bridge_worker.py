@@ -53,6 +53,14 @@ def main() -> int:
     except Exception as error:
         engine_import_error = f"{type(error).__name__}: {error}"
 
+    # On Windows, importing SciPy's native BLAS modules after the stdin
+    # reader has blocked in a native pipe read can deadlock the loader.
+    # Keep optional SciPy failures local to features that require it.
+    try:
+        import scipy.ndimage
+    except ImportError:
+        pass
+
     def read_commands() -> None:
         # Rust sends UTF-8 JSON through a pipe.  Do not let the Windows locale
         # code page rewrite model names (for example the long dash in
@@ -253,6 +261,15 @@ def main() -> int:
                     progress_state["current"] = 0
                     report_dual_progress(0, name)
 
+                def report_step(position: int, total: int, percent: int, action: str) -> None:
+                    progress_state["position"] = max(1, int(position))
+                    progress_state["total"] = max(1, int(total))
+                    labels = {"recognize": "Riconoscimento", "invert": "Inversione",
+                              "delete": "Cancellazione", "select_layer": "Selezione livello",
+                              "expand": "Espansione", "contract": "Contrazione",
+                              "feather": "Sfumatura", "repeat_cleanup": "Pulizia"}
+                    report_dual_progress(percent, labels.get(action, action))
+
                 previous_progress_callback = getattr(engine, "progress_callback", None)
                 engine.progress_callback = lambda percent, label: report_dual_progress(percent, label)
                 try:
@@ -267,6 +284,8 @@ def main() -> int:
                         approve_review=bool(request.get("approve_review", False)),
                         review_output=bool(request.get("review_output", False)),
                         sources=request.get("sources"),
+                        prepared_masks=request.get("prepared_masks"),
+                        step_progress=report_step,
                     )
                 finally:
                     engine.progress_callback = previous_progress_callback

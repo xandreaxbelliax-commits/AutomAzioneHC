@@ -69,6 +69,21 @@ pub fn write_gif(frames: &[FrameRaster], size: (u32,u32), fps: f32, path: &Path)
     Ok(frames.len())
 }
 
+// Used after the native save dialog has confirmed the destination. Encode
+// beside the destination first so a failed export cannot destroy an old file.
+pub fn write_gif_replacing(frames: &[FrameRaster], size: (u32,u32), fps: f32, path: &Path) -> Result<usize,String> {
+    static NEXT_TEMP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let temporary = path.with_file_name(format!(".{name}-{}-{}.tmp", std::process::id(),
+        NEXT_TEMP.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    let count = write_gif(frames, size, fps, &temporary)?;
+    if let Err(error) = std::fs::rename(&temporary, path) {
+        let _ = std::fs::remove_file(&temporary);
+        return Err(format!("{}: {error}", path.display()));
+    }
+    Ok(count)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -95,6 +110,21 @@ mod tests {
         assert_eq!(decoded.len(),2);
         assert_eq!(decoded[0].buffer().get_pixel(0,0)[0],255);
         assert_eq!(decoded[1].buffer().get_pixel(0,0)[1],255);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn gif_replacement_keeps_old_file_on_failure_and_writes_all_frames() {
+        use image::AnimationDecoder;
+        let path=std::env::temp_dir().join(format!("aahc-gif-replace-test-{}.gif",std::process::id()));
+        std::fs::write(&path, b"old content").unwrap();
+        assert!(write_gif_replacing(&[],(2,2),25.0,&path).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"old content");
+        let frames:Vec<_>=[image::Rgba([255,0,0,255]),image::Rgba([0,255,0,255])].into_iter().enumerate()
+            .map(|(number,color)|FrameRaster {number,pixels:Arc::new(RgbaImage::from_pixel(2,2,color)),offset:(0.0,0.0),opacity:1.0,effects:Value::Null}).collect();
+        assert_eq!(write_gif_replacing(&frames,(2,2),25.0,&path).unwrap(),2);
+        let decoder=image::codecs::gif::GifDecoder::new(std::io::BufReader::new(std::fs::File::open(&path).unwrap())).unwrap();
+        assert_eq!(decoder.into_frames().collect_frames().unwrap().len(),2);
         std::fs::remove_file(path).unwrap();
     }
 }

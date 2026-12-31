@@ -12,7 +12,7 @@ Le modifiche di questa versione sono elencate in [CHANGELOG.md](CHANGELOG.md). L
 
 ## AutomAzioneHC Next — anteprima sperimentale
 
-L'edizione separata Rust/Python si trova in [AutomAzioneHC-Next](AutomAzioneHC-Next/README.md). Scarica il [programma di installazione Next 0.1.0-next.3](https://github.com/xandreaxbelliax-commits/AutomAzioneHC/releases/tag/v0.1.0-next.3) dalla prerelease. Si installa accanto alla versione stabile. La release include il checksum SHA-256.
+L'edizione separata Rust/Python si trova in [AutomAzioneHC-Next](AutomAzioneHC-Next/README.md). Scarica il [programma di installazione Next 0.1.0-next.8](https://github.com/xandreaxbelliax-commits/AutomAzioneHC/releases/tag/v0.1.0-next.8) dalla prerelease. Si installa accanto alla versione stabile. La release include il checksum SHA-256.
 
 ## Installazione
 

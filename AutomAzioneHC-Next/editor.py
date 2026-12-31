@@ -1210,7 +1210,6 @@ class Document:
     def resize_selection(self,pixels,flatten=False):
         """Euclidean morphology with fractional coverage between pixel distances."""
         import math
-        from scipy.ndimage import distance_transform_edt
         if self.selection is None: raise ValueError('Seleziona prima unÃ¢â‚¬â„¢area.')
         pixels=float(pixels)
         if not math.isfinite(pixels): raise ValueError('Inserisci una distanza valida.')
@@ -1220,6 +1219,7 @@ class Document:
             mask=resize_weighted_selection(self.selection,pixels)
             if ImageChops.difference(mask,self.selection).getbbox() is None:return
             self.checkpoint_selection();self.selection=mask;self.changed(composition=False);return
+        from scipy.ndimage import distance_transform_edt
         source=np.asarray(self.selection)
         selected=source>=128
         # Very faint selections must still be editable.

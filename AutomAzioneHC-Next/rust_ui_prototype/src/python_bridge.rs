@@ -1,4 +1,3 @@
-#[cfg(test)]
 use std::sync::mpsc::RecvTimeoutError;
 use std::{
     env,
@@ -105,7 +104,7 @@ impl PythonBridge {
     pub fn start() -> Result<Self, String> {
         let python_label = PathBuf::from(default_python_command()).display().to_string();
         let mut bridge = Self::start_async()?;
-        match bridge.events.recv_timeout(Duration::from_secs(5)) {
+        match bridge.events.recv_timeout(Duration::from_secs(30)) {
             Ok(BridgeEvent::Ready) => Ok(bridge),
             Ok(BridgeEvent::ProtocolError(error)) => {
                 let _ = bridge.shutdown();
@@ -122,9 +121,13 @@ impl PythonBridge {
                 let _ = bridge.shutdown();
                 Err(format!("Risposta inattesa all'avvio: {event:?}"))
             }
-            Err(error) => {
+            Err(RecvTimeoutError::Timeout) => {
                 let _ = bridge.shutdown();
-                Err(format!("Avvio worker scaduto o chiuso: {error}"))
+                Err("Il worker Python non ha risposto entro 30 secondi. Riprova l’avvio.".to_owned())
+            }
+            Err(RecvTimeoutError::Disconnected) => {
+                let _ = bridge.shutdown();
+                Err("Il worker Python si è disconnesso durante l’avvio.".to_owned())
             }
         }
     }

@@ -13,7 +13,7 @@ def cleanup_parameters(settings):
         raise ValueError('Pulizia aggiuntiva: da 1 a 100 ripetizioni, espansione da 0 a 200 px.')
     return count,amount
 
-def automate_layer(layer,size,engine,settings,initial_selection=None,prepared_mask=None):
+def automate_layer(layer,size,engine,settings,initial_selection=None,prepared_mask=None,progress=None,stop=None):
     layer=replace(layer)
     import numpy as np
     image=Image.new('RGBA',size,(0,0,0,0));image.alpha_composite(layer.pixels,dest=(layer.x,layer.y))
@@ -23,9 +23,11 @@ def automate_layer(layer,size,engine,settings,initial_selection=None,prepared_ma
     from automation_presets import normalize_workflow
     workflow=normalize_workflow(settings)
     raw_mask=None;ai_mask=None;ai_source=None;ai_inverted=False
-    for step in workflow:
-        if not step.get('enabled',True):continue
+    active_steps=[step for step in workflow if step.get('enabled',True)]
+    for step_index,step in enumerate(active_steps):
+        if stop is not None and stop.is_set():raise InterruptedError('Automazione interrotta.')
         action=step['action']
+        if progress:progress(round(step_index*100/max(1,len(active_steps))),action)
         if action=='recognize':
             if prepared_mask is not None:
                 raw_mask=prepared_mask.copy();mask=prepared_mask.copy()
@@ -41,7 +43,9 @@ def automate_layer(layer,size,engine,settings,initial_selection=None,prepared_ma
             if ai_mask is not None:ai_inverted=not ai_inverted
         elif action=='delete':
             if document.selection is not None and document.selection.getbbox():
-                for _ in range(step.get('count',1)):document.delete()
+                for _ in range(step.get('count',1)):
+                    if stop is not None and stop.is_set():raise InterruptedError('Automazione interrotta.')
+                    document.delete()
                 if raw_mask is not None and settings.get('clean') and ai_inverted and ai_source is not None:
                     corrected=compose(ai_source,ai_mask,True)[0]
                     box=(layer.x,layer.y,layer.x+layer.pixels.width,layer.y+layer.pixels.height)
@@ -64,5 +68,6 @@ def automate_layer(layer,size,engine,settings,initial_selection=None,prepared_ma
                 if amount:document.resize_selection(amount,step.get('flatten',False))
                 if document.selection is not None and document.selection.getbbox():document.delete()
                 document.history.clear()  # The caller keeps one undo state for the complete automation.
+    if progress:progress(100,'Passaggi completati')
     count=int(np.any(np.asarray(original)!=np.asarray(document.layer.pixels),axis=2).sum())
     return raw_mask,document.selection,document.layer.pixels,count

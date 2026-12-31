@@ -18,17 +18,19 @@ def image_files(folder,recursive=False):
 class ImageBatchInterrupted(RuntimeError):
     def __init__(self,message,context):super().__init__(message);self.context=context
 
-def image_batch(files,destination,engine,settings,stop,progress=lambda position,total,name:None,resume_folder=None,approve_review=False,sources=None,review_output=False):
+def image_batch(files,destination,engine,settings,stop,progress=lambda position,total,name:None,resume_folder=None,approve_review=False,sources=None,review_output=False,prepared_masks=None,step_progress=None):
     files=[str(Path(p).resolve()) for p in files]
     folder=Path(resume_folder) if resume_folder else Path(destination)/('immagini_scontornate_'+uuid.uuid4().hex[:8])
     folder.mkdir(parents=True,exist_ok=True);path=folder/'immagini.json'
     if resume_folder:
         state=json.loads(path.read_text(encoding='utf-8'))
         files=state['files']
+        # Output options can be changed while reviewing or after an interruption.
+        # Already completed files remain untouched.
+        for key in ('crop_content','export'):
+            if key in settings:
+                state['settings'][key]=bool(settings[key])
         if approve_review and state.get('review_ready') and not state.get('done'):
-            for key in ('crop_content','export'):
-                if key in settings:
-                    state['settings'][key]=bool(settings[key])
             if review_output:
                 parent=Path(destination)
                 if parent.resolve()!=folder.parent.resolve():
@@ -65,7 +67,17 @@ def image_batch(files,destination,engine,settings,stop,progress=lambda position,
     done={i for i in state['done'] if (output_dir/state['outputs'][i]).is_file()};state['done']=sorted(done);state.pop('error',None);save()
     try:
         mask_folder=folder/'selezioni';needs_control=settings.get('control',False) and settings['steps'].get('recognize',True)
-        if needs_control:
+        if prepared_masks:
+            if len(prepared_masks)!=len(files):
+                raise ValueError('Il numero delle selezioni non corrisponde ai file.')
+            mask_folder.mkdir(exist_ok=True)
+            for index,source in enumerate(prepared_masks):
+                with Image.open(source) as saved:
+                    _atomic_png(saved.convert('L'),mask_folder/f'{index:08d}.png')
+            needs_control=True
+            state['review_approved']=True
+            save()
+        if needs_control and not prepared_masks:
             mask_folder.mkdir(exist_ok=True)
             for index,source in enumerate(files):
                 if stop.is_set():break
@@ -93,7 +105,9 @@ def image_batch(files,destination,engine,settings,stop,progress=lambda position,
                     mask_path=mask_folder/f'{index:08d}.png'
                     if not mask_path.exists():continue
                     with Image.open(mask_path) as saved:prepared=saved.convert('L')
-                _,_,pixels,_=automate_layer(document.layer,document.size,engine,settings,prepared_mask=prepared)
+                    if prepared.size!=image.size:raise ValueError('Dimensioni della selezione diverse dal livello.')
+                report=(lambda percent,action:step_progress(index+1,len(files),percent,action)) if step_progress else None
+                _,_,pixels,_=automate_layer(document.layer,document.size,engine,settings,prepared_mask=prepared,progress=report,stop=stop)
                 if settings.get('crop_content'):
                     box=pixels.getchannel('A').getbbox()
                     if box:
@@ -102,6 +116,9 @@ def image_batch(files,destination,engine,settings,stop,progress=lambda position,
                 _atomic_png(pixels,output_dir/state['outputs'][index]);done.add(index)
                 state['done']=sorted(done);state['failed'].pop(str(index),None);save()
                 del image,document,pixels
+            except InterruptedError:
+                if stop.is_set():break
+                raise
             except (MemoryError,RuntimeError):raise
             except Exception as error:
                 state['failed'][str(index)]=str(error);save()

@@ -1,5 +1,7 @@
 # AutomAzioneHC Next
 
+**Current preview:** 0.1.0-next.8 · [Windows installer and SHA-256](https://github.com/xandreaxbelliax-commits/AutomAzioneHC/releases/tag/v0.1.0-next.8)
+
 Experimental Rust editor with Python runtime components for AI, video and automation. This directory is independent of the stable application.
 
 ## Windows setup

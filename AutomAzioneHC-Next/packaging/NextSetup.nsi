@@ -1,4 +1,4 @@
-﻿Unicode true
+Unicode true
 RequestExecutionLevel user
 SetCompressor /SOLID zlib
 
@@ -113,10 +113,10 @@ InstallDir "$LOCALAPPDATA\Programs\AutomAzioneHC-Next"
 SetOverwrite on
 ShowInstDetails show
 ShowUninstDetails show
-VIProductVersion "0.1.0.3"
+VIProductVersion "0.1.0.8"
 VIAddVersionKey "ProductName" "AutomAzioneHC Next"
 VIAddVersionKey "ProductVersion" "${APP_VERSION}"
-VIAddVersionKey "FileVersion" "0.1.0.3"
+VIAddVersionKey "FileVersion" "0.1.0.8"
 VIAddVersionKey "FileDescription" "AutomAzioneHC Next Setup"
 VIAddVersionKey "LegalCopyright" "AutomAzioneHC contributors"
 

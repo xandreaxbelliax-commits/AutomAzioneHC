@@ -458,22 +458,18 @@ pub(crate) fn format_from_path(path: &Path) -> Result<ImageFormat, String> {
 
 pub(crate) fn apply_filter_extension(path: &Path, filter_index: u32) -> std::path::PathBuf {
     let mut path = path.to_path_buf();
-    let has_extension = path
-        .extension()
-        .and_then(|extension| extension.to_str())
-        .is_some_and(|extension| !extension.is_empty());
-    if !has_extension {
-        let extension = match filter_index {
-            2 => "jpg",
-            3 => "bmp",
-            4 => "webp",
-            5 => "pdf",
-            6 => "tiff",
-            7 => "tga",
-            8 => "gif",
-            _ => "png",
-        };
-        path.set_extension(extension);
+    let formats: &[&str] = match filter_index {
+        1 => &["png"], 2 => &["jpg", "jpeg"], 3 => &["bmp"], 4 => &["webp"],
+        5 => &["pdf"], 6 => &["tiff", "tif"], 7 => &["tga"], 8 => &["gif"],
+        _ => &[],
+    };
+    let current = path.extension().and_then(|ext| ext.to_str()).unwrap_or("");
+    if let Some(extension) = formats.first() {
+        if !formats.iter().any(|format| current.eq_ignore_ascii_case(format)) {
+            path.set_extension(extension);
+        }
+    } else if current.is_empty() {
+        path.set_extension("png");
     }
     path
 }
@@ -965,7 +961,7 @@ mod tests {
     }
 
     #[test]
-    fn selected_filter_supplies_extension_without_overriding_explicit_extension() {
+    fn selected_filter_matches_the_written_format() {
         assert_eq!(
             apply_filter_extension(Path::new("image"), 2),
             Path::new("image.jpg")
@@ -992,8 +988,22 @@ mod tests {
         );
         assert_eq!(
             apply_filter_extension(Path::new("image.png"), 2),
-            Path::new("image.png")
+            Path::new("image.jpg")
         );
+        assert_eq!(apply_filter_extension(Path::new("image.png"), 8), Path::new("image.gif"));
+        assert_eq!(apply_filter_extension(Path::new("image.jpeg"), 2), Path::new("image.jpeg"));
+        assert_eq!(apply_filter_extension(Path::new("image.custom"), 9), Path::new("image.custom"));
+    }
+
+    #[test]
+    fn selecting_gif_from_a_png_name_writes_gif_bytes() {
+        let initial = temporary_path("png");
+        let path = apply_filter_extension(&initial, 8);
+        let pixels = RgbaImage::from_pixel(2, 2, Rgba([30, 80, 120, 255]));
+        save_image(&path, &pixels).unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        std::fs::remove_file(path).unwrap();
+        assert!(bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a"));
     }
 
     #[test]

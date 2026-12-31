@@ -147,7 +147,42 @@ def video_extraction_percent(completed, estimated, *, complete=False):
     return max(0, min(99, int(completed * 100 / estimated)))
 
 
+def extract_animated_gif(path,cache_root,stop,progress,write_thumbnails,frame_compress_level,frame_progress):
+    """Decode displayed GIF frames, including disposal and transparency, into the video cache."""
+    folder=Path(cache_root)/uuid.uuid4().hex
+    folder.mkdir(parents=True)
+    count=0;duration=0
+    try:
+        with Image.open(path) as gif:
+            size=gif.size;total=gif.n_frames
+            if min(size)<1 or size[0]*size[1]>MAX_PIXELS:
+                raise ValueError('Frame oltre il limite di 320 megapixel.')
+            if total*size[0]*size[1]>MAX_VIDEO_LAYER_PIXELS:
+                raise ValueError('La GIF supera il limite di 240 milioni di pixel totali per i livelli.')
+            for index in range(total):
+                if stop.is_set():break
+                gif.seek(index)
+                frame=gif.convert('RGBA')
+                duration+=max(10,int(gif.info.get('duration') or 40))
+                count+=1
+                frame.save(folder/f'frame_{count:08d}.png',compress_level=frame_compress_level)
+                if write_thumbnails:
+                    frame.thumbnail((180,120),Image.Resampling.BILINEAR)
+                    frame.convert('RGB').save(folder/f'thumb_{count:08d}.jpg',quality=80)
+                progress(f'Lettura GIF: {count}/{total} frame')
+                if frame_progress is not None:frame_progress(count,total,False)
+    except Exception:
+        shutil.rmtree(folder,ignore_errors=True)
+        raise
+    info=dict(source=str(Path(path).resolve()),folder=str(folder),count=count,
+              fps=(1000*count/duration if duration else 25.0),size=size,cancelled=stop.is_set())
+    (folder/'video.json').write_text(json.dumps(info,indent=2),encoding='utf-8')
+    if frame_progress is not None:frame_progress(count,total,not info['cancelled'])
+    return info
+
 def extract_video(path,cache_root,stop,progress=lambda message:None,*,write_thumbnails=True,frame_compress_level=VIDEO_FRAME_COMPRESS_LEVEL,frame_progress=None):
+    if Path(path).suffix.lower()=='.gif':
+        return extract_animated_gif(path,cache_root,stop,progress,write_thumbnails,frame_compress_level,frame_progress)
     configure_video_ffmpeg()
     folder=Path(cache_root)/uuid.uuid4().hex
     folder.mkdir(parents=True)

@@ -1226,6 +1226,12 @@ fn write_temporary(document: &ProjectDocument, temp_path: &Path) -> Result<(), S
             "selection.png".to_owned()
         }
     });
+    // Saving again without reopening can leave the in-memory metadata older
+    // than the archive. Reserve the entries we are about to write as well.
+    let new_selection_files = (0..document.layer_selections.len())
+        .map(|index| format!("layer_selections/{index}.png"))
+        .chain(selection_filename.iter().cloned())
+        .collect::<HashSet<_>>();
 
     if let Some(source) = document.source_path.as_deref() {
         if !source.is_file() {
@@ -1252,6 +1258,7 @@ fn write_temporary(document: &ProjectDocument, temp_path: &Path) -> Result<(), S
                 || name.starts_with(HISTORY_UNDO_PREFIX)
                 || name.starts_with(HISTORY_REDO_PREFIX)
                 || old_layer_files.contains(&name)
+                || new_selection_files.contains(&name)
                 || layer_selection_files.contains(&name)
                 || (name == "selection.png"
                     && (selection_filename.as_deref() == Some("selection.png")

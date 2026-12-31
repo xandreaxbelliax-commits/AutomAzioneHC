@@ -2094,7 +2094,7 @@ fn layer_row_menu(response: &egui::Response, image: &ImageView, video_frames: Op
         let mut action = None;
         for (label, item, enabled) in [
             ("Opzioni livello…", LayerMenuAction::Styles, true),
-            ("Appiattisci effetti", LayerMenuAction::Rasterize, image.can_rasterize_effects(image.selected_layer)),
+            ("Appiattisci effetti", LayerMenuAction::Rasterize, image.can_rasterize_selected_effects()),
             ("Copia stili livello", LayerMenuAction::CopyStyle, true),
             ("Incolla stili livello", LayerMenuAction::PasteStyle, true),
             ("Rimuovi stili livello", LayerMenuAction::ClearStyle, true),
@@ -3397,6 +3397,70 @@ fn transformed_layer_pixels(
             (rotated, offset + shift)
         }
     }
+}
+
+// Find the alpha bounds in document coordinates, optionally clipped to the sheet.
+fn flip_alpha_bounds(pixels: &image::RgbaImage, offset: Vec2, tolerance: u8,
+    canvas: Option<Vec2>) -> Option<Rect> {
+    let threshold = ((u16::from(tolerance.min(100)) * 255 + 99) / 100).max(1) as u8;
+    let Some(canvas) = canvas else {
+        return alpha_bounds_at_threshold(pixels, offset, threshold);
+    };
+    let left = (-offset.x).ceil().clamp(0.0, pixels.width() as f32) as u32;
+    let top = (-offset.y).ceil().clamp(0.0, pixels.height() as f32) as u32;
+    let right = (canvas.x - offset.x).ceil().clamp(0.0, pixels.width() as f32) as u32;
+    let bottom = (canvas.y - offset.y).ceil().clamp(0.0, pixels.height() as f32) as u32;
+    if left >= right || top >= bottom { return None; }
+    let mut bounds: Option<(u32, u32, u32, u32)> = None;
+    for y in top..bottom {
+        for x in left..right {
+            if pixels.get_pixel(x, y)[3] < threshold { continue; }
+            bounds = Some(match bounds {
+                Some((l, t, r, b)) => (l.min(x), t.min(y), r.max(x + 1), b.max(y + 1)),
+                None => (x, y, x + 1, y + 1),
+            });
+        }
+    }
+    bounds.map(|(l, t, r, b)| Rect::from_min_max(
+        Pos2::new(offset.x + l as f32, offset.y + t as f32),
+        Pos2::new(offset.x + r as f32, offset.y + b as f32)))
+}
+
+// Reflect the pixels within the visible axis rectangle. Pixels outside it stay
+// in their original positions, including any off-sheet data in the layer.
+fn reflect_pixels_in_frame(pixels: &image::RgbaImage, offset: Vec2, axis: Rect,
+    transform: LayerTransform) -> Result<(image::RgbaImage, Vec2), String> {
+    let ax0 = (axis.left() - offset.x).round() as i64;
+    let ay0 = (axis.top() - offset.y).round() as i64;
+    let ax1 = (axis.right() - offset.x).round() as i64;
+    let ay1 = (axis.bottom() - offset.y).round() as i64;
+    let (w, h) = (i64::from(pixels.width()), i64::from(pixels.height()));
+    let (l, t, r, b) = (ax0.max(0), ay0.max(0), ax1.min(w), ay1.min(h));
+    if l >= r || t >= b { return Ok((pixels.clone(), offset)); }
+    let (dl, dt, dr, db) = match transform {
+        LayerTransform::FlipHorizontal => (ax0 + ax1 - r, t, ax0 + ax1 - l, b),
+        LayerTransform::FlipVertical => (l, ay0 + ay1 - b, r, ay0 + ay1 - t),
+        _ => return Err("Trasformazione non valida.".to_owned()),
+    };
+    let (left, top, right, bottom) = (0.min(dl), 0.min(dt), w.max(dr), h.max(db));
+    let (width, height) = ((right - left) as u64, (bottom - top) as u64);
+    if width == 0 || height == 0 || width.saturating_mul(height) > ImageView::MAX_LAYER_MERGE_PIXELS {
+        return Err("Il riflesso supera il limite del livello.".to_owned());
+    }
+    let mut out = image::RgbaImage::new(width as u32, height as u32);
+    image::imageops::replace(&mut out, pixels, -left, -top);
+    for y in t..b { for x in l..r {
+        out.put_pixel((x - left) as u32, (y - top) as u32, image::Rgba([0, 0, 0, 0]));
+    } }
+    for y in t..b { for x in l..r {
+        let (dx, dy) = match transform {
+            LayerTransform::FlipHorizontal => (ax0 + ax1 - 1 - x, y),
+            LayerTransform::FlipVertical => (x, ay0 + ay1 - 1 - y),
+            _ => unreachable!(),
+        };
+        out.put_pixel((dx - left) as u32, (dy - top) as u32, *pixels.get_pixel(x as u32, y as u32));
+    } }
+    Ok((out, offset + Vec2::new(left as f32, top as f32)))
 }
 
 fn transformed_layer_texture(
@@ -5120,6 +5184,9 @@ fn is_project_path(path: &Path) -> bool {
 }
 
 fn is_video_path(path: &Path) -> bool {
+    if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("gif")) {
+        return is_animated_gif(path);
+    }
     matches!(
         path.extension()
             .and_then(|extension| extension.to_str())
@@ -5127,6 +5194,56 @@ fn is_video_path(path: &Path) -> bool {
             .as_deref(),
         Some("mp4" | "mov" | "mkv" | "webm" | "avi" | "m4v" | "mpeg" | "mpg" | "wmv" | "flv")
     )
+}
+
+// Inspect GIF blocks without decoding pixels. Single-frame GIFs remain images.
+fn is_animated_gif(path: &Path) -> bool {
+    use std::io::Read;
+    fn skip(reader: &mut impl Read, mut count: usize) -> Option<()> {
+        let mut buf = [0u8; 768];
+        while count > 0 {
+            let n = count.min(buf.len());
+            reader.read_exact(&mut buf[..n]).ok()?;
+            count -= n;
+        }
+        Some(())
+    }
+    fn blocks(reader: &mut impl Read) -> Option<()> {
+        loop {
+            let mut size = [0];
+            reader.read_exact(&mut size).ok()?;
+            if size[0] == 0 { return Some(()); }
+            skip(reader, usize::from(size[0]))?;
+        }
+    }
+    let inspect = || -> Option<bool> {
+        let mut reader = std::io::BufReader::new(std::fs::File::open(path).ok()?);
+        let mut header = [0; 13];
+        reader.read_exact(&mut header).ok()?;
+        if &header[..6] != b"GIF87a" && &header[..6] != b"GIF89a" { return Some(false); }
+        if header[10] & 0x80 != 0 { skip(&mut reader, 3 * (2usize << (header[10] & 7)))?; }
+        let mut frames = 0;
+        loop {
+            let mut marker = [0];
+            reader.read_exact(&mut marker).ok()?;
+            match marker[0] {
+                0x21 => { skip(&mut reader, 1)?; blocks(&mut reader)?; }
+                0x2c => {
+                    frames += 1;
+                    if frames == 2 { return Some(true); }
+                    let mut descriptor = [0; 9];
+                    reader.read_exact(&mut descriptor).ok()?;
+                    if descriptor[8] & 0x80 != 0 { skip(&mut reader, 3 * (2usize << (descriptor[8] & 7)))?; }
+                    skip(&mut reader, 1)?;
+                    blocks(&mut reader)?;
+                }
+                0x3b => return Some(false),
+                0x00 => {}
+                _ => return Some(false),
+            }
+        }
+    };
+    inspect().unwrap_or(false)
 }
 
 fn parse_video_sequence(message: &str) -> Result<VideoSequence, String> {
@@ -5572,6 +5689,10 @@ struct ImageView {
     crop_drag: Option<CropDrag>,
     crop_snap: bool,
     crop_snap_distance: f32,
+    crop_transparency_tolerance: u8,
+    crop_delete_pixels: bool,
+    flip_transparency_tolerance: u8,
+    flip_ignore_outside_canvas: bool,
     crop_alpha_cache: std::cell::RefCell<HashMap<String, (std::sync::Weak<image::RgbaImage>, Option<Rect>)>>,
     crop_bounds_pending: Option<Receiver<CropBoundsResult>>,
     canvas_auto_select: bool,
@@ -5805,6 +5926,10 @@ impl Default for ImageView {
             crop_drag: None,
             crop_snap: true,
             crop_snap_distance: 10.0,
+            crop_transparency_tolerance: 3,
+            crop_delete_pixels: false,
+            flip_transparency_tolerance: 3,
+            flip_ignore_outside_canvas: true,
             crop_alpha_cache: std::cell::RefCell::new(HashMap::new()),
             crop_bounds_pending: None,
             canvas_auto_select: true,
@@ -6154,7 +6279,7 @@ impl ImageView {
             selection_mask: self.selection_mask.clone(),
             selection_offset: self.selection_offset,
             selection_wand_references: self.wand_reference_colors.clone(),
-            layer_selections: self.layer_selections.clone(),
+            layer_selections: self.layer_selections_for_save(),
             independent_selection: self.independent_selection,
             selected_layer: self.selected_layer,
             selected_layers: self.selected_layers.clone(),
@@ -8202,6 +8327,23 @@ impl ImageView {
         }
     }
 
+    fn layer_selections_for_save(&self) -> HashMap<String, LayerSelection> {
+        let mut selections = self.layer_selections.clone();
+        if self.independent_selection {
+            if let Some(identity) = self.active_layer_identity() {
+                if let Some(mask) = self.selection_mask.as_ref() {
+                    selections.insert(identity.to_owned(), LayerSelection {
+                        mask: mask.clone(), offset: self.selection_offset,
+                        wand_references: self.wand_reference_colors.clone(),
+                    });
+                } else {
+                    selections.remove(identity);
+                }
+            }
+        }
+        selections
+    }
+
     fn load_active_layer_selection(&mut self) {
         let selection = self
             .active_layer_identity()
@@ -9172,7 +9314,7 @@ impl ImageView {
             document.selection_offset.0 as f32,
             document.selection_offset.1 as f32,
         );
-        let layer_selections = document
+        let mut layer_selections = document
             .layer_selections
             .into_iter()
             .map(|selection| {
@@ -9259,6 +9401,14 @@ impl ImageView {
                 .get(document.active - 1)
                 .map(|layer| layer.identity.as_str())
         };
+        // Older projects may have saved the current selection only in the
+        // document-level fields, before the per-layer cache was updated.
+        if let (Some(identity), Some(mask)) = (active_identity, project_selection.as_ref()) {
+            layer_selections.insert(identity.to_owned(), LayerSelection {
+                mask: mask.clone(), offset: project_selection_offset,
+                wand_references: project_wand_references.clone(),
+            });
+        }
         let active_selection = active_identity
             .and_then(|identity| layer_selections.get(identity))
             .cloned();
@@ -9355,6 +9505,11 @@ impl ImageView {
     }
 
     fn save_project(&mut self, base_visible: bool) -> Result<PathBuf, String> {
+        self.save_project_to(base_visible, None)
+    }
+
+    // An explicit destination is selected through the overwrite-confirming Save As dialog.
+    fn save_project_to(&mut self, base_visible: bool, destination: Option<&Path>) -> Result<PathBuf, String> {
         if self.tonal_preview.is_some() {
             return Err(
                 "Applica o annulla l’anteprima colore prima di salvare il progetto.".to_owned(),
@@ -9364,7 +9519,9 @@ impl ImageView {
             .asset
             .as_ref()
             .ok_or_else(|| "Apri o crea un’immagine prima di salvarla.".to_owned())?;
-        let mut target = if self.save_path_input.trim().is_empty() {
+        let mut target = if let Some(path) = destination {
+            path.to_path_buf()
+        } else if self.save_path_input.trim().is_empty() {
             self.project_source_path
                 .clone()
                 .unwrap_or_else(|| asset.path.with_extension("aahc"))
@@ -9384,7 +9541,7 @@ impl ImageView {
         if target.as_os_str().is_empty() {
             return Err("Indica il percorso del progetto da salvare.".to_owned());
         }
-        if target.exists() && !same_existing_path(&target, self.project_source_path.as_deref()) {
+        if destination.is_none() && target.exists() && !same_existing_path(&target, self.project_source_path.as_deref()) {
             return Err(format!(
                 "Il file esiste già e non è il progetto aperto: {}. Scegli un altro percorso.",
                 target.display()
@@ -9467,7 +9624,7 @@ impl ImageView {
             } else {
                 Vec::new()
             },
-            layer_selections: project_selections_from_runtime(&self.layer_selections)?,
+            layer_selections: project_selections_from_runtime(&self.layer_selections_for_save())?,
             history_snapshots: self
                 .pinned_history_snapshots
                 .iter()
@@ -10181,11 +10338,36 @@ impl ImageView {
             && layer_style_engine::has_active_layer_styles(&self.layer_effects(index))
     }
 
+    fn can_rasterize_selected_effects(&self)->bool {
+        self.selected_layers.iter().any(|&index| self.can_rasterize_effects(index))
+    }
+
+    fn rasterize_selected_effects(&mut self,ctx:&egui::Context,visible:bool)->Result<bool,String> {
+        self.rasterize_effects_for_layers(ctx,visible,&self.selected_layers.clone())
+    }
+
     fn rasterize_effects(&mut self,ctx:&egui::Context,visible:bool,index:usize)->Result<bool,String> {
-        self.ensure_pixel_move_unlocked(index)?;
-        let Some((_,src))=self.current_layer_pixels(index) else {return Ok(false)};
-        let Some((pixels,pad))=render_layer_styles(src,&self.layer_effects(index))? else {return Ok(false)};
+        self.rasterize_effects_for_layers(ctx,visible,&[index])
+    }
+
+    fn rasterize_effects_for_layers(&mut self,ctx:&egui::Context,visible:bool,indices:&[usize])->Result<bool,String> {
+        let mut indices=indices.to_vec();
+        indices.sort_unstable();
+        indices.dedup();
+        // Prepare every result first so a locked layer or rendering error cannot
+        // leave a partially flattened selection.
+        let mut prepared=Vec::new();
+        for index in indices {
+            if !layer_style_engine::has_active_layer_styles(&self.layer_effects(index)) {continue;}
+            self.ensure_pixel_move_unlocked(index)?;
+            let Some((_,src))=self.current_layer_pixels(index) else {continue};
+            if let Some((pixels,pad))=render_layer_styles(src,&self.layer_effects(index))? {
+                prepared.push((index,pixels,pad));
+            }
+        }
+        if prepared.is_empty() {return Ok(false);}
         let before=self.layer_snapshot(visible);
+        for (index,pixels,pad) in prepared {
         let size=Vec2::new(pixels.width() as f32,pixels.height() as f32);
         let texture=ctx.load_texture("rasterized-style",egui::ColorImage::from_rgba_unmultiplied(
             [pixels.width() as usize,pixels.height() as usize],pixels.as_raw()),TextureOptions::LINEAR);
@@ -10204,6 +10386,7 @@ impl ImageView {
             layer.offset-=shift;
         }
         self.set_layer_effects(index,json!({}));
+        }
         Ok(self.commit_layer_edit_named(before,visible,"Appiattisci effetti"))
     }
 
@@ -10323,15 +10506,117 @@ impl ImageView {
             return Ok(false);
         }
 
+        // The transform handles describe the pixel selection when one exists.
+        // Flip that selection inside its own rectangle, leaving pixels outside
+        // it untouched, exactly as the free-transform tool does.
+        if matches!(transform, LayerTransform::FlipHorizontal | LayerTransform::FlipVertical)
+            && self.selection_mask.is_some() && selected.contains(&self.selected_layer)
+        {
+            let before = self.layer_snapshot(base_visible);
+            let mut work = before.clone();
+            if self.flip_ignore_outside_canvas {
+                if let Some(mask) = work.selection_mask.as_mut() {
+                    let offset = work.selection_offset;
+                    let canvas = work.canvas_size;
+                    for (x, y, value) in Arc::make_mut(mask).enumerate_pixels_mut() {
+                        let point = offset + Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
+                        if point.x < 0.0 || point.y < 0.0 || point.x >= canvas.x || point.y >= canvas.y {
+                            value.0[0] = 0;
+                        }
+                    }
+                }
+            }
+            let cut = prepare_selection_transform(&work)?
+                .ok_or_else(|| "Nessuna selezione da riflettere.".to_owned())?;
+            let (patch, mask) = match transform {
+                LayerTransform::FlipHorizontal => (
+                    image::imageops::flip_horizontal(cut.patch.as_ref()),
+                    image::imageops::flip_horizontal(cut.mask.as_ref()),
+                ),
+                LayerTransform::FlipVertical => (
+                    image::imageops::flip_vertical(cut.patch.as_ref()),
+                    image::imageops::flip_vertical(cut.mask.as_ref()),
+                ),
+                _ => unreachable!(),
+            };
+            let mut pixels = cut.base.as_ref().clone();
+            image::imageops::overlay(&mut pixels, &patch,
+                (cut.patch_offset.x - cut.base_offset.x) as i64,
+                (cut.patch_offset.y - cut.base_offset.y) as i64);
+            let (identity, _, original, _) = snapshot_layer_source(&before, cut.index)
+                .ok_or_else(|| "Livello non disponibile.".to_owned())?;
+            let same_pixels = pixels.as_raw() == original.as_raw();
+            let mut updated_mask = before.selection_mask.as_ref().unwrap().as_ref().clone();
+            image::imageops::replace(&mut updated_mask, &mask,
+                (cut.patch_offset.x - before.selection_offset.x).round() as i64,
+                (cut.patch_offset.y - before.selection_offset.y).round() as i64);
+            let same_mask = self.selection_mask.as_ref().is_some_and(|old| old.as_ref() == &updated_mask);
+            if same_pixels && same_mask { return Ok(false); }
+            if !same_pixels {
+                let texture = transformed_layer_texture(ctx, &identity, &pixels);
+                if !self.set_current_layer_pixels_and_texture(
+                    cut.index, &identity, &original, Arc::new(pixels), texture
+                ) {
+                    return Err("Il livello è cambiato durante il riflesso.".to_owned());
+                }
+            }
+            self.selection_mask = Some(Arc::new(updated_mask));
+            self.selection_offset = before.selection_offset;
+            self.selection_texture_dirty = true;
+            self.store_active_layer_selection();
+            let label = if transform == LayerTransform::FlipHorizontal {
+                "Rifletti selezione orizzontale"
+            } else { "Rifletti selezione verticale" };
+            self.commit_layer_edit_named(before, base_visible, label);
+            return Ok(true);
+        }
+
+        // Reflect around the visible contents of the selected layers. A layer
+        // can retain a large transparent backing after erasing or cropping.
+        // Using that backing as the axis sends the visible object off its frame.
+        let reflection_axis = match transform {
+            LayerTransform::FlipHorizontal | LayerTransform::FlipVertical => {
+                let mut bounds: Option<Rect> = None;
+                let mut cache = self.crop_alpha_cache.borrow_mut();
+                for &index in &selected {
+                    let layer = if index == 0 {
+                        self.asset.as_ref().map(|a| (&a.identity, &a.pixels, a.offset))
+                    } else {
+                        self.extra_layers.get(index - 1).and_then(|l|
+                            l.pixels.as_ref().map(|p| (&l.identity, p, l.offset)))
+                    };
+                    let Some((identity, pixels, offset)) = layer else { continue; };
+                    let weak = Arc::downgrade(pixels);
+                    let tolerance = self.flip_transparency_tolerance;
+                    let canvas = self.flip_ignore_outside_canvas.then_some(self.canvas_size);
+                    let key = format!("flip:{identity}:{tolerance}:{canvas:?}:{offset:?}");
+                    let entry = cache.entry(key).or_insert_with(||
+                        (weak.clone(), flip_alpha_bounds(pixels, offset, tolerance, canvas)));
+                    if !entry.0.ptr_eq(&weak) {
+                        *entry = (weak, flip_alpha_bounds(pixels, offset, tolerance, canvas));
+                    }
+                    if let Some(rect) = entry.1 {
+                        bounds = Some(bounds.map_or(rect, |old| old.union(rect)));
+                    }
+                }
+                bounds
+            }
+            _ => None,
+        };
+        if matches!(transform, LayerTransform::FlipHorizontal | LayerTransform::FlipVertical)
+            && reflection_axis.is_none() {
+            return Err("Nessun pixel supera la tolleranza nell’area considerata.".to_owned());
+        }
         let before = self.layer_snapshot(base_visible);
         let mut changed = false;
-        for index in selected {
+        for &index in &selected {
             if index == 0 {
                 let Some(asset) = self.asset.as_mut() else {
                     continue;
                 };
-                let (pixels, offset) =
-                    transformed_layer_pixels(&asset.pixels, asset.offset, transform);
+                let (pixels, offset) = if let Some(axis) = reflection_axis {
+                    reflect_pixels_in_frame(&asset.pixels, asset.offset, axis, transform)?
+                } else { transformed_layer_pixels(&asset.pixels, asset.offset, transform) };
                 if pixels.as_raw() == asset.pixels.as_raw() && offset == asset.offset {
                     continue;
                 }
@@ -10345,7 +10630,9 @@ impl ImageView {
                 let Some(source) = layer.pixels.as_deref() else {
                     continue;
                 };
-                let (pixels, offset) = transformed_layer_pixels(source, layer.offset, transform);
+                let (pixels, offset) = if let Some(axis) = reflection_axis {
+                    reflect_pixels_in_frame(source, layer.offset, axis, transform)?
+                } else { transformed_layer_pixels(source, layer.offset, transform) };
                 if pixels.as_raw() == source.as_raw() && offset == layer.offset {
                     continue;
                 }
@@ -10359,6 +10646,37 @@ impl ImageView {
         }
 
         if changed {
+            if let Some(axis) = reflection_axis {
+                let reflect_mask = |mask: &image::GrayImage, offset: &mut Vec2| {
+                    match transform {
+                        LayerTransform::FlipHorizontal => {
+                            offset.x = axis.left() + axis.right() - offset.x - mask.width() as f32;
+                            image::imageops::flip_horizontal(mask)
+                        }
+                        LayerTransform::FlipVertical => {
+                            offset.y = axis.top() + axis.bottom() - offset.y - mask.height() as f32;
+                            image::imageops::flip_vertical(mask)
+                        }
+                        _ => unreachable!(),
+                    }
+                };
+                if selected.contains(&self.selected_layer) {
+                    if let Some(mask) = self.selection_mask.as_ref() {
+                        self.selection_mask = Some(Arc::new(reflect_mask(mask, &mut self.selection_offset)));
+                        self.selection_texture_dirty = true;
+                    }
+                }
+                for &index in &selected {
+                    let identity = if index == 0 {
+                        self.asset.as_ref().map(|a| a.identity.clone())
+                    } else {
+                        self.extra_layers.get(index - 1).map(|l| l.identity.clone())
+                    };
+                    if let Some(selection) = identity.and_then(|id| self.layer_selections.get_mut(&id)) {
+                        selection.mask = Arc::new(reflect_mask(&selection.mask, &mut selection.offset));
+                    }
+                }
+            }
             let label = match transform {
                 LayerTransform::FlipHorizontal => "Rifletti livello orizzontale",
                 LayerTransform::FlipVertical => "Rifletti livello verticale",
@@ -10371,28 +10689,30 @@ impl ImageView {
     }
 
     fn visible_alpha_bounds(&self, base_visible: bool) -> Vec<Rect> {
+        let tolerance = self.crop_transparency_tolerance;
         let mut cache = self.crop_alpha_cache.borrow_mut();
         cache.retain(|_, (pixels, _)| pixels.strong_count() > 0);
         let mut cached_bounds = |identity: &str, pixels: &Arc<image::RgbaImage>, offset: Vec2| {
             let weak = Arc::downgrade(pixels);
-            let entry = cache.entry(identity.to_owned()).or_insert_with(|| {
-                (weak.clone(), alpha_bounds(pixels, Vec2::ZERO))
+            let entry = cache.entry(format!("crop:{tolerance}:{identity}")).or_insert_with(|| {
+                (weak.clone(), crop_alpha_bounds(pixels, tolerance))
             });
             if !entry.0.ptr_eq(&weak) {
-                *entry = (weak, alpha_bounds(pixels, Vec2::ZERO));
+                *entry = (weak, crop_alpha_bounds(pixels, tolerance));
             }
             entry.1.map(|rect| Rect::from_min_max(rect.min + offset, rect.max + offset))
         };
         let mut bounds = Vec::new();
         if base_visible {
-            if let Some(asset) = self.asset.as_ref().filter(|_| self.base_opacity > 0.0) {
+            if let Some(asset) = self.asset.as_ref().filter(|a|
+                self.base_opacity > 0.0 && layer_group_visible(&a.metadata)) {
                 if let Some(rect) = cached_bounds(&asset.identity, &asset.pixels, asset.offset) {
                     bounds.push(rect);
                 }
             }
         }
         for layer in &self.extra_layers {
-            if !layer.visible || layer.opacity <= 0.0 {
+            if !layer.visible || layer.opacity <= 0.0 || !layer_group_visible(&layer.metadata) {
                 continue;
             }
             if let Some(rect) = layer.pixels.as_ref()
@@ -10404,6 +10724,7 @@ impl ImageView {
     }
 
     fn crop_snap_bounds(&mut self, base_visible: bool, ctx: &egui::Context) -> Option<Vec<Rect>> {
+        let tolerance = self.crop_transparency_tolerance;
         if let Some(receiver) = self.crop_bounds_pending.take() {
             match receiver.try_recv() {
                 Ok(results) => {
@@ -10419,13 +10740,15 @@ impl ImageView {
         let mut visible = Vec::new();
         if base_visible && self.base_opacity > 0.0 {
             if let Some(asset) = self.asset.as_ref() {
-                visible.push((asset.identity.clone(), Arc::clone(&asset.pixels), asset.offset));
+                if layer_group_visible(&asset.metadata) {
+                    visible.push((format!("crop:{tolerance}:{}", asset.identity), Arc::clone(&asset.pixels), asset.offset));
+                }
             }
         }
         for layer in &self.extra_layers {
-            if layer.visible && layer.opacity > 0.0 {
+            if layer.visible && layer.opacity > 0.0 && layer_group_visible(&layer.metadata) {
                 if let Some(pixels) = layer.pixels.as_ref() {
-                    visible.push((layer.identity.clone(), Arc::clone(pixels), layer.offset));
+                    visible.push((format!("crop:{tolerance}:{}", layer.identity), Arc::clone(pixels), layer.offset));
                 }
             }
         }
@@ -10447,7 +10770,7 @@ impl ImageView {
             let ctx = ctx.clone();
             thread::spawn(move || {
                 let results = missing.into_iter().map(|(identity, pixels)| {
-                    let bounds = alpha_bounds(&pixels, Vec2::ZERO);
+                    let bounds = crop_alpha_bounds(&pixels, tolerance);
                     (identity, pixels, bounds)
                 }).collect();
                 let _ = sender.send(results);
@@ -10460,10 +10783,8 @@ impl ImageView {
     }
 
     fn crop_to_visible_pixels(&self, base_visible: bool) -> Option<Rect> {
-        let canvas = Rect::from_min_size(Pos2::ZERO, self.canvas_size);
         let mut union: Option<Rect> = None;
         for bounds in self.visible_alpha_bounds(base_visible) {
-            let bounds = bounds.intersect(canvas);
             if !bounds.is_positive() {
                 continue;
             }
@@ -10486,8 +10807,18 @@ impl ImageView {
         self.crop_with_pages(ctx, base_visible, crop, None)
     }
 
+    fn apply_tool_crop(&mut self,ctx:&egui::Context,base_visible:bool,crop:Rect)->Result<bool,String> {
+        let delete=self.crop_delete_pixels;
+        self.crop_with_pages_mode(ctx,base_visible,crop,None,delete)
+    }
+
     fn crop_with_pages(&mut self, ctx: &egui::Context, base_visible: bool,
         crop: Rect, pages: Option<Pages>) -> Result<bool, String> {
+        self.crop_with_pages_mode(ctx,base_visible,crop,pages,false)
+    }
+
+    fn crop_with_pages_mode(&mut self, ctx: &egui::Context, base_visible: bool,
+        crop: Rect, pages: Option<Pages>, delete_outside:bool) -> Result<bool, String> {
         if self.asset.is_none() {
             return Err("Apri un’immagine prima di ritagliare.".to_owned());
         }
@@ -10504,79 +10835,70 @@ impl ImageView {
         if pixels > 320_000_000 {
             return Err("La nuova tela supera 320 megapixel. Riduci il riquadro.".to_owned());
         }
-        if width == old_width && height == old_height && left == 0 && top == 0 {
+        let unchanged_rect = width == old_width && height == old_height && left == 0 && top == 0;
+        let outside_sheet = |pixels: &image::RgbaImage, offset: Vec2| {
+            !crop_preserves_layer(pixels, offset, self.canvas_size,
+                [0, 0, i64::from(old_width), i64::from(old_height)])
+        };
+        let needs_cleanup = delete_outside && unchanged_rect && (
+            self.asset.as_ref().is_some_and(|a| outside_sheet(&a.pixels, a.offset)) ||
+            self.extra_layers.iter().any(|l| l.pixels.as_ref().is_some_and(|p| outside_sheet(p, l.offset)))
+        );
+        if unchanged_rect && !needs_cleanup {
             self.crop_rect = None;
             self.crop_drag = None;
             return Ok(false);
         }
 
         let before = self.layer_snapshot(base_visible);
-        let old_canvas = self.canvas_size;
-        let expand = pages.is_some() && width >= old_width && height >= old_height;
+        // The final rectangle is authoritative, even on expansion or when
+        // applying the current rectangle again to remove off-sheet pixels.
+        let delete = delete_outside;
+        self.store_active_layer_selection();
+        let shift = Vec2::new(left as f32, top as f32);
         if let Some(asset) = self.asset.as_mut() {
-            if pages.is_some() && asset.offset == Vec2::ZERO && asset.pixels.dimensions() == (old_width,old_height) {
-                let mut pixels = image::RgbaImage::new(width,height);
-                image::imageops::replace(&mut pixels, asset.pixels.as_ref(), 0, 0);
-                asset.size = Vec2::new(width as f32,height as f32);
-                asset.texture = transformed_layer_texture(ctx,&asset.identity,&pixels);
-                asset.pixels = Arc::new(pixels);
-            } else if expand || crop_preserves_layer(&asset.pixels, asset.offset, old_canvas, crop_box) {
-                asset.offset -= Vec2::new(left as f32, top as f32);
-            } else {
-                let (cropped, offset) = crop_rgba_layer(&asset.pixels, asset.offset, old_canvas, crop_box);
-                asset.size = Vec2::new(cropped.width() as f32, cropped.height() as f32);
-                asset.offset = offset;
-                asset.texture = transformed_layer_texture(ctx, &asset.identity, &cropped);
-                asset.pixels = Arc::new(cropped);
-            }
+            asset.offset -= shift;
         }
         for layer in &mut self.extra_layers {
-            if let Some(source) = layer.pixels.as_deref() {
-                if pages.is_some() && layer.offset == Vec2::ZERO && source.dimensions() == (old_width,old_height) {
-                    let mut pixels = image::RgbaImage::new(width,height);
-                    image::imageops::replace(&mut pixels, source, 0, 0);
-                    layer.size = Vec2::new(width as f32,height as f32);
-                    layer.texture = transformed_layer_texture(ctx,&layer.identity,&pixels);
-                    layer.pixels = Some(Arc::new(pixels));
-                    continue;
-                }
-                if expand || crop_preserves_layer(source, layer.offset, old_canvas, crop_box) {
-                    layer.offset -= Vec2::new(left as f32, top as f32);
-                    continue;
-                }
-                let (cropped, offset) = crop_rgba_layer(source, layer.offset, old_canvas, crop_box);
-                layer.size = Vec2::new(cropped.width() as f32, cropped.height() as f32);
-                layer.offset = offset;
-                layer.texture = transformed_layer_texture(ctx, &layer.identity, &cropped);
-                layer.pixels = Some(Arc::new(cropped));
-            } else {
-                let old_left = layer.offset.x.max(0.0).max(left as f32);
-                let old_top = layer.offset.y.max(0.0).max(top as f32);
-                let old_right = (layer.offset.x + layer.size.x)
-                    .min(old_canvas.x)
-                    .min(right as f32);
-                let old_bottom = (layer.offset.y + layer.size.y)
-                    .min(old_canvas.y)
-                    .min(bottom as f32);
-                if old_right <= old_left || old_bottom <= old_top {
-                    layer.offset = Vec2::ZERO;
-                    layer.size = Vec2::ONE;
+            layer.offset -= shift;
+        }
+        if delete {
+            let size=Vec2::new(width as f32,height as f32);
+            let clip=|pixels:&Arc<image::RgbaImage>,offset:Vec2| {
+                if offset.x>=0.0 && offset.y>=0.0 &&
+                    offset.x+pixels.width() as f32<=size.x && offset.y+pixels.height() as f32<=size.y {
+                    None
                 } else {
-                    layer.offset = Vec2::new(old_left - left as f32, old_top - top as f32);
-                    layer.size = Vec2::new(old_right - old_left, old_bottom - old_top);
+                    Some(crop_rgba_layer(pixels,offset,size,[0,0,i64::from(width),i64::from(height)]))
+                }
+            };
+            if let Some(asset)=self.asset.as_mut() {
+                if let Some((pixels,offset))=clip(&asset.pixels,asset.offset) {
+                    asset.size=Vec2::new(pixels.width() as f32,pixels.height() as f32);
+                    asset.offset=offset;
+                    asset.texture=transformed_layer_texture(ctx,&asset.identity,&pixels);
+                    asset.pixels=Arc::new(pixels);
+                }
+            }
+            for layer in &mut self.extra_layers {
+                if let Some(source)=layer.pixels.as_ref() {
+                    if let Some((pixels,offset))=clip(source,layer.offset) {
+                        layer.size=Vec2::new(pixels.width() as f32,pixels.height() as f32);
+                        layer.offset=offset;
+                        layer.texture=transformed_layer_texture(ctx,&layer.identity,&pixels);
+                        layer.pixels=Some(Arc::new(pixels));
+                    }
                 }
             }
         }
-        if let Some(mask) = self.selection_mask.as_deref() {
-            self.selection_mask = Some(Arc::new(crop_selection_mask(
-                mask,
-                self.selection_offset,
-                crop_box,
-            )));
+        if self.selection_mask.is_some() {
+            self.selection_offset -= shift;
         }
-        self.selection_offset = Vec2::ZERO;
+        for selection in self.layer_selections.values_mut() {
+            selection.offset -= shift;
+        }
         self.selection_texture_dirty = true;
-        self.pages = pages.unwrap_or_default();
+        if !unchanged_rect { self.pages = pages.unwrap_or_default(); }
         self.canvas_size = Vec2::new(width as f32, height as f32);
         self.transform_drag = None;
         self.layer_box_selection = None;
@@ -10629,11 +10951,11 @@ impl ImageView {
             };
             let Some((identity, pixels, offset)) = layer else { continue; };
             let weak = Arc::downgrade(pixels);
-            let entry = cache.entry(identity.clone()).or_insert_with(|| {
-                (weak.clone(), alpha_bounds(pixels, Vec2::ZERO))
+            let entry = cache.entry(format!("frame:{identity}")).or_insert_with(|| {
+                (weak.clone(), crop_alpha_bounds(pixels, 3).or_else(|| alpha_bounds(pixels, Vec2::ZERO)))
             });
             if !entry.0.ptr_eq(&weak) {
-                *entry = (weak, alpha_bounds(pixels, Vec2::ZERO));
+                *entry = (weak, crop_alpha_bounds(pixels, 3).or_else(|| alpha_bounds(pixels, Vec2::ZERO)));
             }
             if let Some(bounds) = entry.1 {
                 min = min.min(bounds.min.to_vec2() + offset);
@@ -12381,16 +12703,27 @@ fn snap_crop_edges(rect: Rect, moving_edges: [bool; 4], bounds: &[Rect], toleran
 }
 
 fn alpha_bounds(pixels: &image::RgbaImage, offset: Vec2) -> Option<Rect> {
+    alpha_bounds_at_threshold(pixels, offset, 1)
+}
+
+fn crop_alpha_bounds(pixels: &image::RgbaImage, tolerance: u8) -> Option<Rect> {
+    // At 0% every nontransparent pixel counts. At 100% only opaque pixels
+    // count. This affects the crop guide, never the source pixels.
+    let threshold = ((u16::from(tolerance.min(100)) * 255 + 99) / 100).max(1) as u8;
+    alpha_bounds_at_threshold(pixels, Vec2::ZERO, threshold)
+}
+
+fn alpha_bounds_at_threshold(pixels: &image::RgbaImage, offset: Vec2, threshold: u8) -> Option<Rect> {
     let (width, height) = pixels.dimensions();
     if width == 0 || height == 0 { return None; }
     // Opaque images need only the four outer edges inspected. Transparent
     // borders are searched inward, stopping as soon as a pixel is found.
     let stride = width as usize * 4;
     let rows = pixels.as_raw().chunks_exact(stride);
-    let row_visible = |row: &[u8]| row.chunks_exact(4).any(|pixel| pixel[3] != 0);
+    let row_visible = |row: &[u8]| row.chunks_exact(4).any(|pixel| pixel[3] >= threshold);
     let top = rows.clone().position(row_visible)? as u32;
     let bottom = rows.rev().position(row_visible).map(|from_end| height - 1 - from_end as u32)?;
-    let column_visible = |x: &u32| (top..=bottom).any(|y| pixels.get_pixel(*x, y)[3] != 0);
+    let column_visible = |x: &u32| (top..=bottom).any(|y| pixels.get_pixel(*x, y)[3] >= threshold);
     let left = (0..width).find(column_visible)?;
     let right = (0..width).rev().find(column_visible)?;
     Some(Rect::from_min_max(
@@ -14350,17 +14683,56 @@ fn choose_brush_preset_file() -> Result<Option<PathBuf>, String> {
     Ok(None)
 }
 
+fn save_filter_path(path:&Path,index:u32,include_project:bool)->PathBuf {
+    if include_project && index==1 {
+        let mut path=path.to_path_buf();
+        path.set_extension("aahc");
+        path
+    } else {
+        image_export::apply_filter_extension(path,if include_project {index.saturating_sub(1)} else {index})
+    }
+}
+
 #[cfg(target_os = "windows")]
-fn choose_export_file(initial_path: Option<&Path>) -> Result<Option<PathBuf>, String> {
+unsafe extern "system" fn save_type_changed_hook(
+    hwnd:windows_sys::Win32::Foundation::HWND, message:u32, _wparam:usize, lparam:isize,
+)->usize {
+    use windows_sys::Win32::UI::Controls::Dialogs::{CDM_GETSPEC,CDM_SETCONTROLTEXT,CDN_TYPECHANGE,OFNOTIFYW};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetParent,SendMessageW,WM_NOTIFY};
+    if message!=WM_NOTIFY || lparam==0 {return 0;}
+    let notification=&*(lparam as *const OFNOTIFYW);
+    if notification.hdr.code!=CDN_TYPECHANGE || notification.lpOFN.is_null() {return 0;}
+    let ofn=&*notification.lpOFN;
+    let parent=GetParent(hwnd);
+    if parent.is_null() {return 0;}
+    let mut buffer=vec![0u16;32768];
+    let length=SendMessageW(parent,CDM_GETSPEC,buffer.len(),buffer.as_mut_ptr() as isize);
+    if length<=0 || length as usize>buffer.len() {return 0;}
+    let end=buffer.iter().position(|&c|c==0).unwrap_or(buffer.len());
+    if end==0 {return 0;}
+    use std::os::windows::ffi::{OsStrExt,OsStringExt};
+    let path=PathBuf::from(OsString::from_wide(&buffer[..end]));
+    let updated=save_filter_path(&path,ofn.nFilterIndex,ofn.lCustData!=0);
+    let wide:Vec<u16>=updated.as_os_str().encode_wide().chain([0]).collect();
+    // edt1 is the filename edit control in an Explorer-style save dialog.
+    SendMessageW(parent,CDM_SETCONTROLTEXT,1152,wide.as_ptr() as isize);
+    0
+}
+
+#[cfg(target_os = "windows")]
+fn choose_save_file(initial_path: Option<&Path>, include_project:bool) -> Result<Option<PathBuf>, String> {
     use std::os::windows::ffi::{OsStrExt, OsStringExt};
     use windows_sys::Win32::UI::Controls::Dialogs::{
-        CommDlgExtendedError, GetSaveFileNameW, OFN_EXPLORER, OFN_NOCHANGEDIR, OFN_OVERWRITEPROMPT,
+        CommDlgExtendedError, GetSaveFileNameW, OFN_ENABLEHOOK, OFN_EXPLORER, OFN_NOCHANGEDIR, OFN_OVERWRITEPROMPT,
         OFN_PATHMUSTEXIST, OPENFILENAMEW,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
-    let filter: Vec<u16> = localized_native_filter("PNG (*.png)\0*.png\0JPEG (*.jpg;*.jpeg)\0*.jpg;*.jpeg\0BMP (*.bmp)\0*.bmp\0WebP (*.webp)\0*.webp\0PDF (*.pdf)\0*.pdf\0TIFF (*.tif;*.tiff)\0*.tif;*.tiff\0TGA (*.tga)\0*.tga\0GIF (*.gif)\0*.gif\0Tutti i file\0*.*\0\0");
-    let title: Vec<u16> = format!("{}\0", localization::translate_for(&localization::current_language(), "Esporta immagine - AutomAzioneHC"))
+    let filters="PNG (*.png)\0*.png\0JPEG (*.jpg;*.jpeg)\0*.jpg;*.jpeg\0BMP (*.bmp)\0*.bmp\0WebP (*.webp)\0*.webp\0PDF (*.pdf)\0*.pdf\0TIFF (*.tif;*.tiff)\0*.tif;*.tiff\0TGA (*.tga)\0*.tga\0GIF (*.gif)\0*.gif\0Tutti i file\0*.*\0\0";
+    let filter: Vec<u16> = localized_native_filter(&if include_project {
+        format!("AutomAzioneHC (*.aahc)\0*.aahc\0{filters}")
+    } else {filters.to_owned()});
+    let title: Vec<u16> = format!("{}\0", localization::translate_for(&localization::current_language(), if include_project {"Salva con nome…"} else {"Esporta immagine - AutomAzioneHC"}))
         .encode_utf16()
         .collect();
     let mut file_buffer = vec![0u16; 32_768];
@@ -14389,7 +14761,9 @@ fn choose_export_file(initial_path: Option<&Path>) -> Result<Option<PathBuf>, St
             initial_directory.as_ptr()
         },
         lpstrTitle: title.as_ptr(),
-        Flags: OFN_EXPLORER | OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST | OFN_OVERWRITEPROMPT,
+        lCustData: if include_project {1} else {0},
+        lpfnHook: Some(save_type_changed_hook),
+        Flags: OFN_ENABLEHOOK | OFN_EXPLORER | OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST | OFN_OVERWRITEPROMPT,
         ..Default::default()
     };
 
@@ -14408,14 +14782,71 @@ fn choose_export_file(initial_path: Option<&Path>) -> Result<Option<PathBuf>, St
         .position(|unit| *unit == 0)
         .unwrap_or(file_buffer.len());
     let path = PathBuf::from(std::ffi::OsString::from_wide(&file_buffer[..length]));
-    Ok(Some(image_export::apply_filter_extension(
-        &path,
-        dialog.nFilterIndex,
-    )))
+    let selected = save_filter_path(&path, dialog.nFilterIndex, include_project);
+    if selected != path && selected.exists() {
+        return Err(format!("Il file esiste già: {}. Scegli un altro nome.", selected.display()));
+    }
+    Ok(Some(selected))
 }
 
 #[cfg(not(target_os = "windows"))]
-fn choose_export_file(_initial_path: Option<&Path>) -> Result<Option<PathBuf>, String> {
+fn choose_save_file(_initial_path: Option<&Path>, _include_project:bool) -> Result<Option<PathBuf>, String> {
+    Ok(None)
+}
+
+fn choose_export_file(initial_path:Option<&Path>)->Result<Option<PathBuf>,String> {
+    choose_save_file(initial_path,false)
+}
+
+#[cfg(target_os = "windows")]
+fn choose_project_save_file(initial_path: Option<&Path>) -> Result<Option<PathBuf>, String> {
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+    use windows_sys::Win32::UI::Controls::Dialogs::{
+        CommDlgExtendedError, GetSaveFileNameW, OFN_EXPLORER, OFN_NOCHANGEDIR,
+        OFN_OVERWRITEPROMPT, OFN_PATHMUSTEXIST, OPENFILENAMEW,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+    let filter: Vec<u16> = "AutomAzioneHC (*.aahc)\0*.aahc\0\0".encode_utf16().collect();
+    let title: Vec<u16> = format!("{}\0", localization::translate("Salva con nome…")).encode_utf16().collect();
+    let extension: Vec<u16> = "aahc\0".encode_utf16().collect();
+    let mut buffer = vec![0u16; 32_768];
+    let mut directory = Vec::new();
+    if let Some(path) = initial_path {
+        if let Some(parent) = path.parent().filter(|p| p.is_dir()) {
+            directory = parent.as_os_str().encode_wide().chain([0]).collect();
+        }
+        if let Some(name) = path.file_name() {
+            let name: Vec<u16> = name.encode_wide().take(buffer.len() - 1).collect();
+            buffer[..name.len()].copy_from_slice(&name);
+        }
+    }
+    let mut dialog = OPENFILENAMEW {
+        lStructSize: std::mem::size_of::<OPENFILENAMEW>() as u32,
+        hwndOwner: unsafe { GetForegroundWindow() },
+        lpstrFilter: filter.as_ptr(),
+        nFilterIndex: 1,
+        lpstrFile: buffer.as_mut_ptr(),
+        nMaxFile: buffer.len() as u32,
+        lpstrInitialDir: if directory.is_empty() { std::ptr::null() } else { directory.as_ptr() },
+        lpstrTitle: title.as_ptr(),
+        lpstrDefExt: extension.as_ptr(),
+        Flags: OFN_EXPLORER | OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST | OFN_OVERWRITEPROMPT,
+        ..Default::default()
+    };
+    if unsafe { GetSaveFileNameW(&mut dialog) } == 0 {
+        let error = unsafe { CommDlgExtendedError() };
+        return if error == 0 { Ok(None) } else { Err(format!("Errore del selettore di salvataggio: {error:#x}.")) };
+    }
+    let length = buffer.iter().position(|v| *v == 0).unwrap_or(buffer.len());
+    let path = PathBuf::from(std::ffi::OsString::from_wide(&buffer[..length]));
+    if !path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("aahc")) {
+        return Err("Il progetto deve avere estensione .aahc.".into());
+    }
+    Ok(Some(path))
+}
+
+#[cfg(not(target_os = "windows"))]
+fn choose_project_save_file(_initial_path: Option<&Path>) -> Result<Option<PathBuf>, String> {
     Ok(None)
 }
 
@@ -16046,6 +16477,7 @@ struct SingleFrameAutomationTarget {
     export_after_automation: bool,
     crop_content: bool,
     temporary: bool,
+    prepared_mask: Option<PathBuf>,
 }
 
 impl SingleFrameAutomationTarget {
@@ -16113,10 +16545,44 @@ impl SingleFrameAutomationTarget {
 
 impl Drop for SingleFrameAutomationTarget {
     fn drop(&mut self) {
+        if let Some(path) = self.prepared_mask.as_ref() {
+            let _ = std::fs::remove_file(path);
+        }
         if self.temporary {
             let _ = std::fs::remove_file(&self.source);
         }
     }
+}
+
+// Selections live in canvas coordinates, while the worker receives the
+// unpositioned pixels of each layer.
+fn saved_selection_for_layer(image: &ImageView, index: usize) -> Option<LayerSelection> {
+    let (identity, _) = image.current_layer_pixels(index)?;
+    if !image.independent_selection || index == image.selected_layer {
+        return image.selection_mask.as_ref().map(|mask| LayerSelection {
+            mask: mask.clone(), offset: image.selection_offset,
+            wand_references: image.wand_reference_colors.clone(),
+        });
+    }
+    image.layer_selections.get(identity).cloned()
+}
+
+fn attach_saved_selection(image: &ImageView, index: usize, target: &mut SingleFrameAutomationTarget) -> Result<(), String> {
+    let selection = saved_selection_for_layer(image, index)
+        .ok_or_else(|| format!("Manca una selezione per il livello {}.", index + 1))?;
+    let offset = if index == 0 { image.asset.as_ref().ok_or("Livello assente")?.offset }
+        else { image.extra_layers.get(index - 1).ok_or("Livello assente")?.offset };
+    let (_, pixels) = image.current_layer_pixels(index).ok_or("Livello assente")?;
+    let mut mask = image::GrayImage::new(pixels.width(), pixels.height());
+    let delta = selection.offset - offset;
+    image::imageops::replace(&mut mask, selection.mask.as_ref(), delta.x.round() as i64, delta.y.round() as i64);
+    if !mask.pixels().any(|pixel| pixel[0] != 0) {
+        return Err(format!("La selezione del livello {} è vuota.", index + 1));
+    }
+    let path = target.source.with_extension("selection.png");
+    target.prepared_mask = Some(path.clone());
+    mask.save_with_format(&path, image::ImageFormat::Png)
+        .map_err(|error| format!("Salvataggio selezione non riuscito: {error}"))
 }
 
 #[derive(Clone)]
@@ -16176,7 +16642,10 @@ impl VideoSequence {
         let steps = ((now - deadline) / interval).floor() as usize + 1;
         let previous = self.selected_frame;
         let next = self.selected_frame.saturating_add(steps);
-        if next >= self.frame_count - 1 {
+        if self.source.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("gif")) {
+            self.selected_frame = next % self.frame_count;
+            self.next_frame_at = Some(deadline + steps as f64 * interval);
+        } else if next >= self.frame_count - 1 {
             self.selected_frame = self.frame_count - 1;
             self.stop_playback();
         } else {
@@ -16664,6 +17133,7 @@ fn prepare_frame_target(image: &ImageView, video: &VideoSequence, frame: usize)
             export_after_automation: false,
             crop_content: false,
             temporary: true,
+            prepared_mask: None,
         });
     }
     let source = video.frame_path(frame);
@@ -16679,6 +17149,7 @@ fn prepare_frame_target(image: &ImageView, video: &VideoSequence, frame: usize)
         export_after_automation: false,
         crop_content: false,
         temporary: false,
+        prepared_mask: None,
     })
 }
 
@@ -16704,6 +17175,7 @@ fn prepare_active_layer_automation_target(
         export_after_automation,
         crop_content,
         temporary: true,
+        prepared_mask: None,
     })
 }
 
@@ -16722,6 +17194,28 @@ fn video_layer_indices(image: &ImageView, count: usize) -> Vec<Option<usize>> {
         }
     }
     indices
+}
+
+// Projects can also contain frames opened as layers in a separate tab,
+// without a VideoSequence. Preserve their order when exporting animation.
+fn named_gif_frames(image: &ImageView) -> Vec<(usize, usize)> {
+    let mut frames = BTreeMap::new();
+    let mut add = |index: usize, identity: &str, name: &str| {
+        let number = identity.strip_prefix("video:").and_then(|n| n.parse::<usize>().ok())
+            .or_else(|| name.strip_prefix("Frame ").and_then(|n| n.parse::<usize>().ok())
+                .and_then(|n| n.checked_sub(1)));
+        if let Some(number) = number { frames.entry(number).or_insert(index); }
+    };
+    if let Some(asset) = &image.asset { add(0, &asset.identity, &asset.name); }
+    for (i, layer) in image.extra_layers.iter().enumerate() {
+        add(i + 1, &layer.identity, &layer.name);
+    }
+    frames.into_iter().collect()
+}
+
+fn animated_gif_destination(image: &ImageView, has_video: bool, path: &Path) -> bool {
+    path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("gif"))
+        && (has_video || named_gif_frames(image).len() > 1)
 }
 
 // Resolve frame indices and update visibility in one pass during playback.
@@ -17657,9 +18151,11 @@ struct PrototypeApp {
     video: Option<VideoSequence>,
     pending_video_import: Option<PendingVideoImport>,
     pending_video_path: Option<PathBuf>,
-    video_worker_ready_deadline: Option<Instant>,
+    worker_ready_deadline: Option<Instant>,
+    pending_batch_worker_request: Option<Value>,
     pending_video_frames_as_layers: Option<Vec<usize>>,
     pending_video_export: Option<PendingVideoExport>,
+    pending_video_gif_export: Option<PathBuf>,
     pending_png_frames: Option<Receiver<Result<usize,String>>>,
     pending_frames_gif: bool,
     video_export_requested: bool,
@@ -20388,9 +20884,11 @@ impl PrototypeApp {
             video: None,
             pending_video_import: None,
             pending_video_path: None,
-            video_worker_ready_deadline: None,
+            worker_ready_deadline: None,
+            pending_batch_worker_request: None,
             pending_video_frames_as_layers: None,
             pending_video_export: None,
+            pending_video_gif_export: None,
             pending_png_frames: None,
             pending_frames_gif: false,
             video_export_requested: false,
@@ -21221,7 +21719,7 @@ impl PrototypeApp {
             match PythonBridge::start_async() {
                 Ok(bridge) => {
                     self.python_bridge = Some(bridge);
-                    self.video_worker_ready_deadline = Some(Instant::now() + Duration::from_secs(5));
+                    self.worker_ready_deadline = Some(Instant::now() + Duration::from_secs(30));
                 }
                 Err(error) => {
                     self.status = format!("Avvio del worker video non riuscito: {error}");
@@ -21249,7 +21747,7 @@ impl PrototypeApp {
             }
             Err(error) => {
                 self.status = format!("Invio video al worker non riuscito: {error}");
-                self.video_worker_ready_deadline = None;
+                self.worker_ready_deadline = None;
                 if let Some(bridge) = self.python_bridge.take() {
                     thread::spawn(move || drop(bridge));
                 }
@@ -21299,13 +21797,17 @@ impl PrototypeApp {
         }
     }
 
-    fn finish_video_import(&mut self, mut image: ImageView, sequence: VideoSequence) {
+    fn finish_video_import(&mut self, mut image: ImageView, mut sequence: VideoSequence) {
         self.bridge_progress = 100;
         self.bridge_total_progress = 100;
         self.bridge_progress_has_total = false;
         let mut project_path = sequence.source.clone();
         project_path.set_extension("aahc");
         image.save_path_input = project_path.display().to_string();
+        if sequence.frame_count > 1 && sequence.source.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("gif")) {
+            sequence.playing = true;
+            sequence.next_frame_at = None;
+        }
         let previous = self.replace_tab(DocumentTab {
             image,
             video: Some(sequence),
@@ -21561,13 +22063,36 @@ impl PrototypeApp {
             }
             let one = json!({"folder":result["folder"], "outputs":[result["outputs"][i]], "done":[0],
                 "crop_boxes":{"0":result["crop_boxes"][&key]}});
-            match self.apply_single_frame_automation_result(target, &one, ctx) {
+            match self.apply_single_frame_automation_result_inner(target, &one, ctx, false) {
                 Ok(()) => completed += 1,
                 Err(error) => errors.push(error),
             }
         }
         self.status = format!("Automazione video: {completed}/{} frame.", rest.len()+1);
         if let Some(error) = errors.first() { return Err(format!("{} {error}", self.status)); }
+        // All frames share one canvas. Crop once to the union of their
+        // nontransparent pixels after every frame has been committed.
+        if first.crop_content {
+            let canvas = Rect::from_min_size(Pos2::ZERO, self.image.canvas_size);
+            let mut bounds: Option<Rect> = None;
+            for target in std::iter::once(first).chain(rest) {
+                let index = video_layer_index(&self.image, target.frame)
+                    .ok_or("Frame non disponibile per il ritaglio.")?;
+                let (_, pixels) = self.image.current_layer_pixels(index)
+                    .ok_or("Pixel non disponibili per il ritaglio.")?;
+                let offset = if index == 0 { self.image.asset.as_ref().unwrap().offset }
+                    else { self.image.extra_layers[index - 1].offset };
+                if let Some(rect) = alpha_bounds(pixels, offset) {
+                    let rect = rect.intersect(canvas);
+                    if rect.is_positive() {
+                        bounds = Some(bounds.map_or(rect, |previous| previous.union(rect)));
+                    }
+                }
+            }
+            if let Some(bounds) = bounds {
+                self.image.apply_crop(ctx, self.layer_visible, bounds)?;
+            }
+        }
         Ok(())
     }
 
@@ -21576,6 +22101,16 @@ impl PrototypeApp {
         target: &SingleFrameAutomationTarget,
         result: &Value,
         ctx: &egui::Context,
+    ) -> Result<(), String> {
+        self.apply_single_frame_automation_result_inner(target, result, ctx, true)
+    }
+
+    fn apply_single_frame_automation_result_inner(
+        &mut self,
+        target: &SingleFrameAutomationTarget,
+        result: &Value,
+        ctx: &egui::Context,
+        finish_output: bool,
     ) -> Result<(), String> {
         let frame = target.frame;
         let output_folder = result["folder"]
@@ -21640,7 +22175,7 @@ impl PrototypeApp {
                 self.layer_visible,
                 "Automazione livello",
             );
-            if target.crop_content {
+            if finish_output && target.crop_content {
                 if let Some(bounds) = self.image.crop_to_visible_pixels(self.layer_visible) {
                     self.image.apply_crop(ctx, self.layer_visible, bounds)?;
                 }
@@ -21648,7 +22183,7 @@ impl PrototypeApp {
             let message = localization::translate("Automazione completata sul livello attivo.");
             self.status = message.clone();
             self.record(message);
-            if target.export_after_automation {
+            if finish_output && target.export_after_automation {
                 self.export_active_image();
             }
             return Ok(());
@@ -21702,12 +22237,12 @@ impl PrototypeApp {
             }
             if let Some(metadata)=self.image.layer_metadata_mut(index) {metadata["next_processed"]=json!(true);}
             self.image.commit_layer_edit_named(before, self.layer_visible, "Automazione frame");
-            if target.crop_content {
+            if finish_output && target.crop_content {
                 if let Some(bounds) = self.image.crop_to_visible_pixels(self.layer_visible) {
                     self.image.apply_crop(ctx, self.layer_visible, bounds)?;
                 }
             }
-            if target.export_after_automation {
+            if finish_output && target.export_after_automation {
                 self.export_active_image();
             }
             let message = format!("Automazione completata solo sul frame {}.", frame + 1);
@@ -21784,6 +22319,14 @@ impl PrototypeApp {
     }
 
     fn replace_tab(&mut self, mut next: DocumentTab) -> DocumentTab {
+        if self.pending_batch_worker_request.take().is_some() {
+            self.worker_ready_deadline = None;
+            self.bridge_running = false;
+            self.folder_batch_pending = false;
+            if let Some(bridge) = self.python_bridge.take() {
+                thread::spawn(move || drop(bridge));
+            }
+        }
         if self.bridge_running {
             if let Some(bridge) = self.python_bridge.as_mut() {
                 if let Err(error) = bridge.cancel() {
@@ -21940,6 +22483,7 @@ impl PrototypeApp {
             let shortcut=ctx.input(|i|i.events.iter().find_map(extra_shortcut));
             if let Some(shortcut)=shortcut {
                 match shortcut {
+                    ExtraShortcut::SaveAs if self.image.asset.is_some()=>self.save_active_project_as(),
                     ExtraShortcut::CloseTab if self.image.asset.is_some()=>self.select_tab(self.active_index,true),
                     ExtraShortcut::NextTab | ExtraShortcut::PreviousTab if !self.inactive.is_empty()=>{
                         let count=self.inactive.len()+1;
@@ -22205,8 +22749,27 @@ impl PrototypeApp {
     }
 
     fn save_active_project(&mut self) {
+        self.save_active_project_to(None);
+    }
+
+    fn save_active_project_as(&mut self) {
+        let initial = if !self.image.save_path_input.trim().is_empty() {
+            Some(PathBuf::from(self.image.save_path_input.trim()))
+        } else {
+            self.image.project_source_path.clone().or_else(|| self.image.asset.as_ref().map(|a| a.path.clone()))
+        }.map(|mut path| { path.set_extension("aahc"); path });
+        match choose_save_file(initial.as_deref(),true) {
+            Ok(Some(path)) if path.extension().is_some_and(|ext|ext.eq_ignore_ascii_case("aahc")) =>
+                self.save_active_project_to(Some(&path)),
+            Ok(Some(path)) => self.export_image_to(&path),
+            Ok(None) => {},
+            Err(error) => self.status = error,
+        }
+    }
+
+    fn save_active_project_to(&mut self, destination: Option<&Path>) {
         if self.video.is_some() {
-            match self.save_active_video_project() {
+            match self.save_active_video_project_to(destination) {
                 Ok(path) => {
                     self.status = format!("Sequenza video salvata {}", path.display());
                     self.record(format!("Salva sequenza: {}", path.display()));
@@ -22215,7 +22778,7 @@ impl PrototypeApp {
             }
             return;
         }
-        match self.image.save_project(self.layer_visible) {
+        match self.image.save_project_to(self.layer_visible, destination) {
             Ok(path) => {
                 self.status = format!("Salvato {}", path.display());
                 self.record(format!("Salva: {}", path.display()));
@@ -22232,11 +22795,17 @@ impl PrototypeApp {
     }
 
     fn save_active_video_project(&mut self) -> Result<PathBuf, String> {
+        self.save_active_video_project_to(None)
+    }
+
+    fn save_active_video_project_to(&mut self, destination: Option<&Path>) -> Result<PathBuf, String> {
         let video = self
             .video
             .as_ref()
             .ok_or_else(|| "Nessuna sequenza video aperta.".to_owned())?;
-        let mut target = if !self.image.save_path_input.trim().is_empty() {
+        let mut target = if let Some(path) = destination {
+            path.to_path_buf()
+        } else if !self.image.save_path_input.trim().is_empty() {
             PathBuf::from(self.image.save_path_input.trim())
         } else {
             video
@@ -22257,7 +22826,7 @@ impl PrototypeApp {
         if target.as_os_str().is_empty() {
             return Err("Indica il percorso del progetto video da salvare.".to_owned());
         }
-        if target.exists() && !same_existing_path(&target, video.project_path.as_deref()) {
+        if destination.is_none() && target.exists() && !same_existing_path(&target, video.project_path.as_deref()) {
             return Err(format!(
                 "Il file esiste già e non è il progetto video aperto: {}. Scegli un altro percorso.",
                 target.display()
@@ -23818,10 +24387,19 @@ impl PrototypeApp {
                 return;
             }
         };
+        self.export_image_to(&path);
+    }
+
+    fn export_image_to(&mut self,path:&Path) {
+        if animated_gif_destination(&self.image, self.video.is_some(), path) {
+            self.pending_video_gif_export = Some(path.to_path_buf());
+            self.status = "Preparazione GIF animata…".to_owned();
+            return;
+        }
         match self
             .image
             .export_image_view(self.layer_visible,self.canvas_view,self.layers_show_only_selected)
-            .and_then(|pixels| image_export::save_image(&path, &pixels))
+            .and_then(|pixels| image_export::save_image(path, &pixels))
         {
             Ok(()) => {
                 self.status = format!("Immagine esportata {}", path.display());
@@ -24592,6 +25170,8 @@ impl PrototypeApp {
                     finished = true;
                 }
                 BridgeEvent::Closed if !got_result => {
+                    self.pending_batch_worker_request = None;
+                    self.worker_ready_deadline = None;
                     self.bridge_message = "Worker chiuso senza risultato".to_owned();
                     self.status = self.bridge_message.clone();
                     self.bridge_running = false;
@@ -24626,19 +25206,35 @@ impl PrototypeApp {
                     }
                     finished = true;
                 }
-                BridgeEvent::Ready => self.video_worker_ready_deadline = None,
+                BridgeEvent::Ready => {
+                    self.worker_ready_deadline = None;
+                    if let Some(request) = self.pending_batch_worker_request.take() {
+                        if let Err(error) = self.python_bridge.as_mut().expect("worker ready").run_image_batch(&request) {
+                            self.bridge_running = false;
+                            self.folder_batch_pending = false;
+                            self.folder_batch_message = error.clone();
+                            self.status = error;
+                            finished = true;
+                        }
+                    }
+                }
                 BridgeEvent::Stopped | BridgeEvent::Closed => {}
             }
         }
-        if self.video_worker_ready_deadline.is_some_and(|deadline| Instant::now() >= deadline) {
-            self.video_worker_ready_deadline = None;
+        if self.worker_ready_deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+            self.worker_ready_deadline = None;
+            self.pending_batch_worker_request = None;
             self.pending_video_path = None;
             self.bridge_running = false;
             self.bridge_progress = 0;
             self.bridge_total_progress = 0;
             self.bridge_progress_has_total = false;
-            self.bridge_message = "Avvio del worker video scaduto. Puoi riprovare.".to_owned();
+            self.bridge_message = "Il worker Python non ha risposto entro 30 secondi. Puoi riprovare.".to_owned();
             self.status = self.bridge_message.clone();
+            if self.folder_batch_pending {
+                self.folder_batch_pending = false;
+                self.folder_batch_message = self.bridge_message.clone();
+            }
             if let Some(bridge) = self.python_bridge.take() {
                 // Shutdown may wait for a Python import. Never wait on the UI thread.
                 thread::spawn(move || drop(bridge));
@@ -24646,7 +25242,7 @@ impl PrototypeApp {
             finished = true;
         }
         if finished {
-            self.video_worker_ready_deadline = None;
+            self.worker_ready_deadline = None;
             if let Some(mut bridge) = self.python_bridge.take() {
                 if let Err(error) = bridge.shutdown() {
                     self.bridge_message = format!("{} ({error})", self.bridge_message);
@@ -24758,13 +25354,14 @@ fn command_shift_z_pressed(ctx: &egui::Context) -> bool {
 }
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-enum ExtraShortcut { CloseTab, PasteHere, MergeDown, MergeVisible, Rename, NextTab, PreviousTab }
+enum ExtraShortcut { SaveAs, CloseTab, PasteHere, MergeDown, MergeVisible, Rename, NextTab, PreviousTab }
 
 fn extra_shortcut(event:&egui::Event) -> Option<ExtraShortcut> {
     let egui::Event::Key {key,pressed:true,repeat:false,modifiers,..}=event else {return None};
     let command=modifiers.command || modifiers.ctrl || modifiers.mac_cmd;
     if modifiers.alt {return None;}
     match (*key,command,modifiers.shift) {
+        (egui::Key::S,true,true)=>Some(ExtraShortcut::SaveAs),
         (egui::Key::W,true,false)=>Some(ExtraShortcut::CloseTab),
         (egui::Key::V,true,true)=>Some(ExtraShortcut::PasteHere),
         (egui::Key::E,true,false)=>Some(ExtraShortcut::MergeDown),
@@ -25231,6 +25828,9 @@ fn command_bar_document_actions(
         .clicked()
         {
             app.save_active_project();
+        }
+        if command_bar_button(ui,"Salva con nome…",app.image.asset.is_some(),vertical,control_height).clicked() {
+            app.save_active_project_as();
         }
         if command_bar_button(
             ui,
@@ -25902,7 +26502,7 @@ impl PrototypeApp {
                 }
             }
             LayerMenuAction::Rasterize => {
-                if let Err(e)=self.image.rasterize_effects(ctx,self.layer_visible,self.image.selected_layer) {self.status=e;}
+                if let Err(e)=self.image.rasterize_selected_effects(ctx,self.layer_visible) {self.status=e;}
             }
             LayerMenuAction::Styles => {
                 self.image.begin_layer_style_edit(self.layer_visible);
@@ -25953,38 +26553,53 @@ impl PrototypeApp {
     }
 
     fn begin_active_frame_export(&mut self, ctx: &egui::Context, gif: bool) {
-        let Some(video) = self.video.as_ref().filter(|v| v.overlay_layers_ready && !v.playing) else {
+        self.begin_active_frame_export_to(ctx, gif, None);
+    }
+
+    fn begin_active_frame_export_to(&mut self, ctx: &egui::Context, gif: bool, selected_path: Option<PathBuf>) {
+        if self.video.as_ref().is_some_and(|v| !v.overlay_layers_ready || v.playing) {
             self.status = "Attendi il caricamento e ferma la riproduzione.".into(); return;
+        }
+        let (indices, fps) = if let Some(video) = self.video.as_ref() {
+            (video_layer_indices(&self.image, video.frame_count).into_iter().enumerate()
+                .filter_map(|(frame, index)| index.map(|index| (frame, index))).collect::<Vec<_>>(),
+             video.fps as f32)
+        } else if gif && selected_path.is_some() {
+            (named_gif_frames(&self.image), 25.0)
+        } else {
+            self.status = "Apri un video per esportare i frame.".into(); return;
         };
         if self.pending_png_frames.is_some() { return; }
-        let indices = video_layer_indices(&self.image, video.frame_count);
+        // The image export dialog requests the whole animation. The dedicated
+        // frame command continues to export only enabled frames.
+        let all_video_frames = gif && selected_path.is_some();
         let mut frames = Vec::new();
         let before = self.image.layer_snapshot(self.layer_visible);
-        for (frame, index) in indices.into_iter().enumerate() {
-            let Some(index) = index else { continue };
+        for (frame, index) in indices {
             let (visible, opacity, metadata) = if index == 0 {
                 (self.layer_visible, self.image.base_opacity, self.image.layer_metadata(0))
             } else {
                 let layer = &self.image.extra_layers[index-1];
                 (layer.visible, layer.opacity, Some(&layer.metadata))
             };
-            if !visible || !metadata.is_none_or(layer_group_visible) { continue; }
+            if !all_video_frames && (!visible || !metadata.is_none_or(layer_group_visible)) { continue; }
             if let Some((_, offset, pixels, _)) = snapshot_layer_source(&before,index) {
                 frames.push(frame_export::FrameRaster { number:frame, pixels, offset:(offset.x,offset.y), opacity,
                     effects:metadata.and_then(|m|m.get("effects")).cloned().unwrap_or(Value::Null) });
             }
         }
         if frames.is_empty() { self.status = "Nessun frame attivo.".into(); return; }
-        let destination = if gif { choose_sequence_export_file(None, true) }
+        let destination = if let Some(path) = selected_path { Ok(Some(path)) }
+            else if gif { choose_sequence_export_file(None, true) }
             else { choose_folder_dialog(None,"Cartella per i PNG dei frame") };
         let destination = match destination {
             Ok(Some(path)) => path, Ok(None) => return, Err(e) => { self.status=e; return; }
         };
-        let fps=video.fps as f32;
         let size = (self.image.canvas_size.x.round() as u32,self.image.canvas_size.y.round() as u32);
         let (tx,rx)=mpsc::channel();
         match thread::Builder::new().name("aahc-export-frames".into()).spawn(move || {
-            let result=if gif { frame_export::write_gif(&frames,size,fps,&destination) }
+            let result=if gif && all_video_frames { frame_export::write_gif_replacing(&frames,size,fps,&destination) }
+                else if gif { frame_export::write_gif(&frames,size,fps,&destination) }
                 else { frame_export::write_pngs(&frames,size,&destination) };
             let _=tx.send(result);
         }) {
@@ -26147,6 +26762,9 @@ impl PrototypeApp {
         }
         self.frame_gallery_ui(&ctx);
         self.poll_active_png_export(&ctx);
+        if let Some(path) = self.pending_video_gif_export.take() {
+            self.begin_active_frame_export_to(&ctx, true, Some(path));
+        }
         if ctx.data_mut(|d| d.remove_temp::<bool>(Id::unique("next.export.active.png"))).unwrap_or(false) {
             self.begin_active_frame_export(&ctx, false);
         }
@@ -26209,6 +26827,16 @@ impl PrototypeApp {
                         .clicked()
                     {
                         self.save_active_project();
+                        ui.close();
+                    }
+                    if ui
+                        .add_enabled(
+                            self.image.asset.is_some(),
+                            egui::Button::new(format!("{} · Ctrl+Shift+S", localization::translate("Salva con nome…"))),
+                        )
+                        .clicked()
+                    {
+                        self.save_active_project_as();
                         ui.close();
                     }
                     if ui
@@ -26327,7 +26955,7 @@ impl PrototypeApp {
                     if ui
                         .add_enabled(
                             self.image.asset.is_some(),
-                            egui::Button::new(localization::translate("Pixel del livello")),
+                            egui::Button::new(localization::translate("Seleziona pixel visibili del livello")),
                         )
                         .clicked()
                     {
@@ -26787,6 +27415,9 @@ impl PrototypeApp {
                     utility_rail_order: &mut self.utility_rail_order,
                     utility_rail_icon_hit_regions: &mut utility_rail_icon_hit_regions,
                     python_bridge: Some(&mut self.python_bridge),
+                    worker_ready_deadline: &mut self.worker_ready_deadline,
+                    pending_batch_worker_request: &mut self.pending_batch_worker_request,
+                    pending_video_gif_export: &mut self.pending_video_gif_export,
                     bridge_running: Some(&mut self.bridge_running),
                     bridge_progress: Some(&mut self.bridge_progress),
                     bridge_message: Some(&mut self.bridge_message),
@@ -27238,6 +27869,9 @@ struct PrototypeTabViewer<'a> {
     utility_rail_order: &'a mut Vec<Panel>,
     utility_rail_icon_hit_regions: &'a mut Vec<(Panel, Rect)>,
     python_bridge: Option<&'a mut Option<PythonBridge>>,
+    worker_ready_deadline: &'a mut Option<Instant>,
+    pending_batch_worker_request: &'a mut Option<Value>,
+    pending_video_gif_export: &'a mut Option<PathBuf>,
     bridge_running: Option<&'a mut bool>,
     bridge_progress: Option<&'a mut u8>,
     bridge_message: Option<&'a mut String>,
@@ -27418,6 +28052,66 @@ impl TabViewer for PrototypeTabViewer<'_> {
 }
 
 impl PrototypeTabViewer<'_> {
+    fn cancel_waiting_batch_start(&mut self) -> bool {
+        if self.pending_batch_worker_request.take().is_none() { return false; }
+        *self.worker_ready_deadline = None;
+        if let Some(running) = self.bridge_running.as_deref_mut() { *running = false; }
+        *self.folder_batch_pending = false;
+        if let Some(bridge) = self.python_bridge.as_deref_mut().and_then(Option::take) {
+            thread::spawn(move || drop(bridge));
+        }
+        *self.folder_batch_message = "Avvio dell’automazione annullato.".to_owned();
+        *self.status = self.folder_batch_message.clone();
+        true
+    }
+
+    fn has_saved_automation_selection(&self) -> bool {
+        if let Some(video) = self.video.as_ref() {
+            if !video.overlay_layers_ready || video.playing { return false; }
+            return video_layer_indices(self.image, video.frame_count).into_iter().flatten()
+                .any(|index| (if index == 0 { *self.layer_visible } else { self.image.extra_layers[index - 1].visible })
+                    && saved_selection_for_layer(self.image, index).is_some());
+        }
+        saved_selection_for_layer(self.image, self.image.selected_layer).is_some()
+    }
+
+    fn start_saved_selection_automation(&mut self, ctx: &egui::Context) {
+        if self.bridge_running.as_deref().copied().unwrap_or(false) { return; }
+        let prepared = (|| -> Result<SingleFrameAutomationTarget, String> {
+            if let Some(video) = self.video.as_ref() {
+                if video.playing || !video.overlay_layers_ready {
+                    return Err("Attendi il caricamento e ferma la riproduzione del video.".into());
+                }
+                let frames: Vec<_> = enabled_automation_frames(self.image, video, *self.layer_visible)
+                    .into_iter().filter(|frame| video_layer_index(self.image, *frame)
+                        .and_then(|index| saved_selection_for_layer(self.image, index)).is_some()).collect();
+                if frames.is_empty() { return Err("Nessuna selezione salvata nei frame attivi.".into()); }
+                let destination = if self.automation.export {
+                    Some(choose_folder_dialog(None, "Cartella per i PNG dei frame")?.ok_or("Esportazione annullata.")?)
+                } else { None };
+                let mut targets = Vec::new();
+                for frame in frames {
+                    let index = video_layer_index(self.image, frame).ok_or("Frame assente")?;
+                    let mut target = prepare_frame_target(self.image, video, frame)?;
+                    attach_saved_selection(self.image, index, &mut target)?;
+                    targets.push(target);
+                }
+                let mut first = targets.remove(0);
+                first.sequence = Some((targets, destination));
+                Ok(first)
+            } else {
+                let index = self.image.selected_layer;
+                let mut target = prepare_active_layer_automation_target(self.image, self.automation.export, self.automation.crop_content)?;
+                attach_saved_selection(self.image, index, &mut target)?;
+                Ok(target)
+            }
+        })();
+        match prepared {
+            Ok(target) => self.start_automation_batch(ctx, false, Some(target)),
+            Err(error) => { *self.folder_batch_message = error.clone(); *self.status = error; }
+        }
+    }
+
     fn export_active_image(&mut self) {
         let initial_path = self.image.asset.as_ref().map(|asset| {
             let mut path = asset.path.clone();
@@ -27432,6 +28126,11 @@ impl PrototypeTabViewer<'_> {
                 return;
             }
         };
+        if animated_gif_destination(self.image, self.video.is_some(), &path) {
+            *self.pending_video_gif_export = Some(path);
+            *self.status = "Preparazione GIF animata…".to_owned();
+            return;
+        }
         match self
             .image
             .export_image_view(*self.layer_visible,*self.canvas_view,*self.layers_show_only_selected)
@@ -27534,7 +28233,7 @@ impl PrototypeTabViewer<'_> {
         &mut self,
         ctx: &egui::Context,
         resume: bool,
-        single_frame: Option<SingleFrameAutomationTarget>,
+        mut single_frame: Option<SingleFrameAutomationTarget>,
     ) {
         let running = self.bridge_running.as_deref().copied().unwrap_or(false);
         if running {
@@ -27552,8 +28251,12 @@ impl PrototypeTabViewer<'_> {
                 "Non ci sono risultati da continuare.".to_owned();
             return;
         }
-        if resume && self.folder_batch_review.is_some() {
+        if let Some(target) = single_frame.as_mut() {
+            target.crop_content = self.automation.crop_content;
+        }
+        if resume {
             if let Some(t) = self.automation_single_frame_target.as_mut() {
+                t.crop_content = self.automation.crop_content;
                 if let Some((_, folder)) = t.sequence.as_mut() {
                     if !self.automation.export {
                         *folder = None;
@@ -27569,7 +28272,6 @@ impl PrototypeTabViewer<'_> {
                     }
                 } else {
                     t.export_after_automation = self.automation.export;
-                    t.crop_content = self.automation.crop_content;
                 }
             }
         }
@@ -27602,10 +28304,19 @@ impl PrototypeTabViewer<'_> {
             *self.folder_batch_destination = destination.to_string_lossy().into_owned();
         }
         let mut settings = self.automation.current_value();
+        let prepared_masks = target.filter(|t| t.prepared_mask.is_some()).map(|first| {
+            std::iter::once(first).chain(first.sequence.iter().flat_map(|(rest, _)| rest.iter()))
+                .map(|t| t.prepared_mask.as_ref().map(|p| p.to_string_lossy().into_owned()))
+                .collect::<Option<Vec<_>>>()
+        }).flatten();
+        // The saved masks already match the layer dimensions.
+        if prepared_masks.is_some() {
+            settings["upscale"]["enabled"] = json!(false);
+        }
         // The worker returns the original pixel dimensions. Cropping the
         // complete document after the edited layer is committed keeps layer
         // offsets, other layers, and selection masks coherent.
-        if target.is_some_and(|target| target.active_layer_index.is_some()) {
+        if target.is_some() {
             settings["crop_content"] = json!(false);
         }
         let mut request = json!({
@@ -27623,6 +28334,7 @@ impl PrototypeTabViewer<'_> {
                 files.extend(rest.iter().map(|t| t.source.to_string_lossy()));
             }
             request["files"] = json!(files);
+            if let Some(masks) = prepared_masks { request["prepared_masks"] = json!(masks); }
         } else {
             request["folder"] = json!(input.to_string_lossy());
         }
@@ -27632,8 +28344,11 @@ impl PrototypeTabViewer<'_> {
             return;
         };
         if bridge_slot.is_none() {
-            match PythonBridge::start() {
-                Ok(bridge) => *bridge_slot = Some(bridge),
+            match PythonBridge::start_async() {
+                Ok(bridge) => {
+                    *bridge_slot = Some(bridge);
+                    *self.worker_ready_deadline = Some(Instant::now() + Duration::from_secs(30));
+                }
                 Err(error) => {
                     *self.folder_batch_message = format!(
                         "{}: {error}",
@@ -27649,7 +28364,9 @@ impl PrototypeTabViewer<'_> {
                 "Worker Python non disponibile dopo l’avvio.".to_owned();
             return;
         };
-        if let Err(error) = bridge.run_image_batch(&request) {
+        if self.worker_ready_deadline.is_some() {
+            *self.pending_batch_worker_request = Some(request);
+        } else if let Err(error) = bridge.run_image_batch(&request) {
             *self.folder_batch_message = error.clone();
             *self.status = error;
             return;
@@ -27792,6 +28509,7 @@ impl PrototypeTabViewer<'_> {
                 Err(error) => *self.folder_batch_message = error,
             }
         } else if cancel {
+            if self.cancel_waiting_batch_start() { return; }
             if let Some(bridge_slot) = self.python_bridge.as_deref_mut() {
                 if let Some(bridge) = bridge_slot.as_mut() {
                     match bridge.cancel() {
@@ -27922,6 +28640,7 @@ impl PrototypeTabViewer<'_> {
                 self.start_folder_batch(&ctx, true);
             }
         } else if cancel_batch {
+            if self.cancel_waiting_batch_start() { return; }
             if let Some(bridge) = self.python_bridge.as_deref_mut().and_then(Option::as_mut) {
                 match bridge.cancel() {
                     Ok(()) => {
@@ -28127,6 +28846,7 @@ impl PrototypeTabViewer<'_> {
         ui.separator();
         localization::label(ui, "SEQUENZA DI SELEZIONE E PULIZIA");
         let review_ready = self.folder_batch_review.is_some();
+        let saved_ready = !review_ready && self.has_saved_automation_selection();
         let mut continue_review = false;
         let workflow_len = self.automation.workflow.len();
         for index in 0..workflow_len {
@@ -28230,7 +28950,7 @@ impl PrototypeTabViewer<'_> {
                     );
                     continue_review = ui
                         .add_enabled(
-                            !bridge_running && review_ready,
+                            !bridge_running && (review_ready || saved_ready),
                             egui::Button::new(localization::translate("Continua dalle selezioni")),
                         )
                         .clicked();
@@ -28261,7 +28981,10 @@ impl PrototypeTabViewer<'_> {
                 }
             }
         }
-        if continue_review {
+        if continue_review && saved_ready {
+            let ctx = ui.ctx().clone();
+            self.start_saved_selection_automation(&ctx);
+        } else if continue_review {
             if let Some(review) = self.folder_batch_review.as_mut() {
                 if let Err(error) = review.end_stroke() {
                     *self.folder_batch_message = error;
@@ -29403,6 +30126,15 @@ impl PrototypeTabViewer<'_> {
             );
         }
         ui.separator();
+        if ui.add_enabled(self.image.asset.is_some(), egui::Button::new(
+            localization::translate("Seleziona pixel visibili del livello")
+        )).clicked() {
+            match self.image.select_active_layer_pixels(*self.layer_visible) {
+                Ok(true) => *self.status = "Pixel del livello selezionati".to_owned(),
+                Ok(false) => *self.status = "Il livello non contiene nuovi pixel visibili da selezionare".to_owned(),
+                Err(error) => *self.status = error,
+            }
+        }
         localization::label(ui, "Modifica selezione");
         ui.checkbox(&mut self.image.selection_flatten,
             localization::translate("Appiattisci percentuali quando espandi/riduci"));
@@ -31666,7 +32398,7 @@ impl PrototypeTabViewer<'_> {
                     .image
                     .crop_rect
                     .unwrap_or_else(|| Rect::from_min_size(Pos2::ZERO, self.image.canvas_size));
-                match self.image.apply_crop(ui.ctx(), *self.layer_visible, crop) {
+                match self.image.apply_tool_crop(ui.ctx(), *self.layer_visible, crop) {
                     Ok(true) => {
                         *self.status = "Ritaglio applicato. Ctrl+Z annulla.".to_owned();
                         *self.fit_requested = true;
@@ -34223,6 +34955,12 @@ impl PrototypeTabViewer<'_> {
             }
         });
         localization::label(ui, "Trasforma i livelli selezionati");
+        ui.add(egui::Slider::new(&mut image.flip_transparency_tolerance, 0..=100)
+            .text(localization::translate("Tolleranza trasparenza rifletti (%)")))
+            .on_hover_text(localization::translate("Ignora per il calcolo dell’asse i pixel più trasparenti della soglia. 0% considera ogni pixel visibile, 100% solo quelli opachi."));
+        ui.checkbox(&mut image.flip_ignore_outside_canvas,
+            localization::translate("Rifletti ignorando i pixel fuori dal foglio"))
+            .on_hover_text(localization::translate("Calcola il riflesso solo nell’area del foglio. I pixel esterni rimangono invariati."));
         let mut transform_action = None;
         ui.horizontal_wrapped(|ui| {
             if ui
@@ -35290,9 +36028,9 @@ impl PrototypeTabViewer<'_> {
             ui.ctx().data_mut(|d| d.insert_temp(Id::new("next.open.styles"),true));
             ui.ctx().request_repaint();
         }
-        if ui.add_enabled(self.image.layer_style_edit.is_none() && self.image.can_rasterize_effects(target_index),
+        if ui.add_enabled(self.image.layer_style_edit.is_none() && self.image.can_rasterize_selected_effects(),
             egui::Button::new(localization::translate("Appiattisci effetti"))).clicked() {
-            if let Err(e)=self.image.rasterize_effects(ui.ctx(),*self.layer_visible,target_index) {*self.status=e;}
+            if let Err(e)=self.image.rasterize_selected_effects(ui.ctx(),*self.layer_visible) {*self.status=e;}
         }
         let mut copy_clicked = false;
         let mut paste_clicked = false;
@@ -37028,9 +37766,16 @@ impl PrototypeTabViewer<'_> {
             "Ritaglio del foglio e di tutti i livelli.",
         );
         ui.checkbox(
+            &mut self.image.crop_delete_pixels,
+            localization::translate("Elimina pixel fuori dal riquadro"),
+        ).on_hover_text(localization::translate("Quando applichi il ritaglio, elimina da tutti i livelli i pixel fuori dal riquadro finale, anche se lo allarghi."));
+        ui.checkbox(
             &mut self.image.crop_snap,
             localization::translate("Aggancia ai pixel visibili"),
         );
+        ui.add(egui::Slider::new(&mut self.image.crop_transparency_tolerance, 0..=100)
+            .text(localization::translate("Tolleranza trasparenza (%)")))
+            .on_hover_text(localization::translate("Aumenta per ignorare i pixel quasi trasparenti nella guida di ritaglio. 0% include ogni pixel visibile, 100% considera solo quelli opachi."));
         ui.add_enabled(
             self.image.crop_snap,
             egui::Slider::new(&mut self.image.crop_snap_distance, 1.0..=50.0)
@@ -37065,7 +37810,7 @@ impl PrototypeTabViewer<'_> {
                 .clicked()
             {
                 let crop = self.image.crop_rect.unwrap();
-                match self.image.apply_crop(ui.ctx(), *self.layer_visible, crop) {
+                match self.image.apply_tool_crop(ui.ctx(), *self.layer_visible, crop) {
                     Ok(true) => {
                         *self.status = "Ritaglio applicato. Ctrl+Z annulla.".to_owned();
                         *self.fit_requested = true;
@@ -39354,6 +40099,7 @@ mod tests {
         let event=|key,shift,ctrl|egui::Event::Key {key,physical_key:Some(key),pressed:true,repeat:false,
             modifiers:egui::Modifiers {ctrl,command:ctrl,shift,..Default::default()}};
         for (key,shift,ctrl,expected) in [
+            (egui::Key::S,true,true,ExtraShortcut::SaveAs),
             (egui::Key::W,false,true,ExtraShortcut::CloseTab),(egui::Key::V,true,true,ExtraShortcut::PasteHere),
             (egui::Key::E,false,true,ExtraShortcut::MergeDown),(egui::Key::E,true,true,ExtraShortcut::MergeVisible),
             (egui::Key::F2,false,false,ExtraShortcut::Rename),(egui::Key::Tab,false,true,ExtraShortcut::NextTab),
@@ -42654,6 +43400,193 @@ mod tests {
     }
 
     #[test]
+    fn regression_save_as_updates_extensions_for_each_format() {
+        let original=Path::new("cartella").join("selezione.png");
+        for (index,extension) in [(1,"aahc"),(2,"png"),(3,"jpg"),(4,"bmp"),(5,"webp"),
+            (6,"pdf"),(7,"tiff"),(8,"tga"),(9,"gif")] {
+            assert_eq!(save_filter_path(&original,index,true),original.with_extension(extension));
+        }
+        assert_eq!(save_filter_path(&original,8,false),original.with_extension("gif"));
+        assert_eq!(save_filter_path(Path::new("selezione.jpeg"),3,true),Path::new("selezione.jpeg"));
+        assert_eq!(save_filter_path(Path::new("selezione"),9,true),Path::new("selezione.gif"));
+        assert_eq!(save_filter_path(Path::new("selezione.custom"),10,true),Path::new("selezione.custom"));
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    #[ignore = "Interactive Windows save dialog verification"]
+    fn interactive_save_dialog_format_change() {
+        let initial=Path::new("selezione.aahc");
+        let path=choose_save_file(Some(initial),true).unwrap().expect("dialog cancelled");
+        assert!(path.extension().is_some_and(|ext|ext.eq_ignore_ascii_case("gif")));
+    }
+
+    #[test]
+    fn regression_crop_deletes_against_new_rectangle_not_old_sheet() {
+        let ctx = egui::Context::default();
+        let mut view = ImageView::blank("Shifted crop", 10, 6, &ctx).unwrap();
+        let mut pixels = image::RgbaImage::new(18, 6);
+        pixels.put_pixel(0, 2, image::Rgba([255, 0, 0, 255])); // x = -4, outside new sheet
+        pixels.put_pixel(2, 2, image::Rgba([0, 255, 0, 255])); // x = -2, inside new sheet
+        pixels.put_pixel(12, 2, image::Rgba([0, 0, 255, 255])); // x = 8, outside new sheet
+        let asset = view.asset.as_mut().unwrap();
+        asset.pixels = Arc::new(pixels);
+        asset.offset = Vec2::new(-4.0, 0.0);
+        asset.size = Vec2::new(18.0, 6.0);
+        view.crop_delete_pixels = true;
+        let crop = Rect::from_min_max(Pos2::new(-3.0, 1.0), Pos2::new(7.0, 5.0));
+        assert!(view.apply_tool_crop(&ctx, true, crop).unwrap());
+        let asset = view.asset.as_ref().unwrap();
+        assert_eq!(asset.offset, Vec2::ZERO);
+        assert_eq!(asset.pixels.dimensions(), (10, 4));
+        assert_eq!(asset.pixels.get_pixel(1, 1).0, [0, 255, 0, 255]);
+        assert!(asset.pixels.pixels().all(|p| p[0] == 0 && p[2] == 0));
+    }
+
+    #[test]
+    fn regression_crop_delete_option_clips_on_shrink() {
+        let ctx=egui::Context::default();
+        let mut view=ImageView::blank("Crop delete",6,4,&ctx).unwrap();
+        let pixels=Arc::new(image::RgbaImage::from_pixel(6,4,image::Rgba([20,30,40,255])));
+        view.asset.as_mut().unwrap().pixels=pixels.clone();
+        assert!(view.add_transparent_layer(&ctx));
+        view.extra_layers[0].pixels=Some(pixels.clone());
+        view.crop_delete_pixels=true;
+        let mut visible=true;
+        let expand=Rect::from_min_max(Pos2::new(-1.,-1.),Pos2::new(7.,5.));
+        assert!(view.apply_tool_crop(&ctx,visible,expand).unwrap());
+        assert!(Arc::ptr_eq(&view.asset.as_ref().unwrap().pixels,&pixels));
+        assert!(view.undo_layer_edit(&mut visible));
+        let shrink=Rect::from_min_max(Pos2::new(1.,1.),Pos2::new(5.,3.));
+        view.crop_delete_pixels=false;
+        assert!(view.apply_tool_crop(&ctx,visible,shrink).unwrap());
+        assert!(Arc::ptr_eq(&view.asset.as_ref().unwrap().pixels,&pixels));
+        assert!(view.undo_layer_edit(&mut visible));
+        view.crop_delete_pixels=true;
+        assert!(view.apply_tool_crop(&ctx,visible,shrink).unwrap());
+        assert_eq!(view.asset.as_ref().unwrap().pixels.dimensions(),(4,2));
+        assert_eq!(view.extra_layers[0].pixels.as_ref().unwrap().dimensions(),(4,2));
+        assert_eq!(view.asset.as_ref().unwrap().offset,Vec2::ZERO);
+        assert!(view.undo_layer_edit(&mut visible));
+        assert!(Arc::ptr_eq(&view.asset.as_ref().unwrap().pixels,&pixels));
+    }
+
+    #[test]
+    fn regression_crop_deletes_outside_final_rectangle_even_on_expand_or_unchanged() {
+        let ctx = egui::Context::default();
+        let mut view = ImageView::blank("Expand and clean", 6, 4, &ctx).unwrap();
+        let mut pixels = image::RgbaImage::new(12, 4);
+        pixels.put_pixel(0, 1, image::Rgba([255, 0, 0, 255])); // x = -3
+        pixels.put_pixel(2, 1, image::Rgba([0, 255, 0, 255])); // x = -1
+        pixels.put_pixel(10, 1, image::Rgba([0, 0, 255, 255])); // x = 7
+        let asset = view.asset.as_mut().unwrap();
+        asset.pixels = Arc::new(pixels);
+        asset.offset = Vec2::new(-3.0, 0.0);
+        asset.size = Vec2::new(12.0, 4.0);
+        view.crop_delete_pixels = true;
+        let mut visible = true;
+        let expanded = Rect::from_min_max(Pos2::new(-2.0, 0.0), Pos2::new(7.0, 4.0));
+        assert!(view.apply_tool_crop(&ctx, visible, expanded).unwrap());
+        let asset = view.asset.as_ref().unwrap();
+        assert_eq!(asset.offset, Vec2::ZERO);
+        assert_eq!(asset.pixels.dimensions(), (9, 4));
+        assert_eq!(asset.pixels.get_pixel(1, 1).0, [0, 255, 0, 255]);
+        assert!(asset.pixels.pixels().all(|p| p[0] == 0 && p[2] == 0));
+        assert!(view.undo_layer_edit(&mut visible));
+        let current = Rect::from_min_size(Pos2::ZERO, view.canvas_size);
+        assert!(view.apply_tool_crop(&ctx, visible, current).unwrap());
+        let asset = view.asset.as_ref().unwrap();
+        assert_eq!(asset.offset, Vec2::ZERO);
+        assert_eq!(asset.pixels.dimensions(), (6, 4));
+        assert!(asset.pixels.pixels().all(|p| p[0] == 0 && p[2] == 0 && p[1] == 0));
+        assert!(!view.apply_tool_crop(&ctx, visible, current).unwrap());
+        assert!(view.undo_layer_edit(&mut visible));
+        view.crop_delete_pixels = false;
+        assert!(!view.apply_tool_crop(&ctx, visible, current).unwrap());
+    }
+
+    #[test]
+    fn regression_crop_preserves_independent_masks_and_recovers_off_canvas_pixels() {
+        let ctx=egui::Context::default();
+        let mut view=ImageView::blank("Non destructive crop",8,6,&ctx).unwrap();
+        let pixels=Arc::new(image::RgbaImage::from_fn(8,6,|x,y|
+            image::Rgba([30,40,50,if (x,y)==(1,1) || (x,y)==(7,5) {255} else {0}])));
+        view.asset.as_mut().unwrap().pixels=pixels.clone();
+        assert!(view.add_transparent_layer(&ctx));
+        view.extra_layers[0].pixels=Some(Arc::new(image::RgbaImage::from_pixel(2,2,image::Rgba([5,6,7,255]))));
+        view.extra_layers[0].offset=Vec2::new(9.,-2.);
+        view.independent_selection=true;
+        let first=view.layer_identity(0).unwrap().to_owned();
+        let second=view.layer_identity(1).unwrap().to_owned();
+        view.select_layer(0,false,false);
+        view.selection_mask=Some(Arc::new(image::GrayImage::from_pixel(3,3,image::Luma([255]))));
+        view.selection_offset=Vec2::new(1.,2.);
+        view.store_active_layer_selection();
+        view.select_layer(1,false,false);
+        view.selection_mask=Some(Arc::new(image::GrayImage::from_pixel(2,2,image::Luma([128]))));
+        view.selection_offset=Vec2::new(9.,-2.);
+        let mut visible=true;
+        let crop=Rect::from_min_max(Pos2::new(2.,1.),Pos2::new(6.,5.));
+        assert!(view.apply_crop(&ctx,visible,crop).unwrap());
+        assert!(Arc::ptr_eq(&view.asset.as_ref().unwrap().pixels,&pixels));
+        assert_eq!(view.selection_offset,Vec2::new(7.,-3.));
+        assert_eq!(view.layer_selections[&first].offset,Vec2::new(-1.,1.));
+        assert_eq!(view.layer_selections[&second].offset,Vec2::new(7.,-3.));
+        view.select_layer(0,false,false);
+        assert_eq!(view.selection_offset,Vec2::new(-1.,1.));
+        let bounds=view.crop_to_visible_pixels(visible).unwrap();
+        assert_eq!(bounds,Rect::from_min_max(Pos2::new(-1.,-3.),Pos2::new(9.,5.)));
+        assert!(view.apply_crop(&ctx,visible,bounds).unwrap());
+        assert_eq!(view.canvas_size,Vec2::new(10.,8.));
+        assert_eq!(view.asset.as_ref().unwrap().offset,Vec2::new(-1.,2.));
+        assert_eq!(view.extra_layers[0].offset,Vec2::new(8.,0.));
+        assert!(view.undo_layer_edit(&mut visible));
+        assert_eq!(view.canvas_size,Vec2::new(4.,4.));
+        assert!(view.redo_layer_edit(&mut visible));
+        assert_eq!(view.canvas_size,Vec2::new(10.,8.));
+    }
+
+    #[test]
+    fn regression_selected_layer_styles_and_flatten_preserve_other_effects() {
+        let ctx=egui::Context::default();
+        let mut view=ImageView::blank("Multi style",12,12,&ctx).unwrap();
+        let mut pixels=image::RgbaImage::new(12,12);
+        pixels.put_pixel(5,5,image::Rgba([90,210,10,255]));
+        let pixels=Arc::new(pixels);
+        view.asset.as_mut().unwrap().pixels=pixels.clone();
+        assert!(view.add_transparent_layer(&ctx));
+        view.extra_layers[0].pixels=Some(pixels);
+        view.set_layer_effects(1,json!({"drop_shadow":{"enabled":false}}));
+        view.select_layer(1,false,false);
+        view.select_layer(0,true,false);
+        let initial=view.layer_metadata(0).unwrap().clone();
+        let other=view.layer_metadata(1).unwrap().clone();
+        let mut edited=initial.clone();
+        edited["effects"]=json!({"stroke":{"size":2,"opacity":100,"color":"#ff0000"}});
+        let opacity0=style_opacity(&view,0);
+        let opacity1=style_opacity(&view,1);
+        let draft=StyleDraft{
+            id:view.layer_identity(0).unwrap().to_owned(),index:0,initial:initial.clone(),initial_opacity:opacity0,
+            targets:vec![
+                StyleTarget{index:0,id:view.layer_identity(0).unwrap().to_owned(),initial:initial.clone(),opacity:opacity0},
+                StyleTarget{index:1,id:view.layer_identity(1).unwrap().to_owned(),initial:other,opacity:opacity1}],
+            meta:edited,opacity:opacity0,selected:None,preview:true,presets:vec![],name:String::new(),failed:false,
+        };
+        apply_style_draft(&mut view,&draft,true);
+        assert!(view.can_rasterize_effects(0) && view.can_rasterize_effects(1));
+        assert!(view.layer_effects(1).get("drop_shadow").is_some());
+        let expected=view.export_composite(true).unwrap();
+        assert!(view.rasterize_selected_effects(&ctx,true).unwrap());
+        assert!(!view.can_rasterize_effects(0) && !view.can_rasterize_effects(1));
+        assert_eq!(view.export_composite(true).unwrap(),expected);
+        let mut visible=true;
+        assert!(view.undo_layer_edit(&mut visible));
+        assert!(view.can_rasterize_effects(0) && view.can_rasterize_effects(1));
+        apply_style_draft(&mut view,&draft,false);
+        assert!(!view.can_rasterize_selected_effects());
+    }
+
+    #[test]
     fn crop_updates_every_layer_selection_and_undo_redo() {
         let ctx = egui::Context::default();
         let mut image = ImageView::blank("Crop test", 4, 3, &ctx).unwrap();
@@ -42703,21 +43636,22 @@ mod tests {
         let crop = Rect::from_min_max(Pos2::new(1.0, 1.0), Pos2::new(3.0, 3.0));
         assert!(image.apply_crop(&ctx, true, crop).unwrap());
         assert_eq!(image.canvas_size, Vec2::splat(2.0));
-        assert_eq!(image.asset.as_ref().unwrap().pixels.dimensions(), (2, 2));
-        assert_eq!(image.asset.as_ref().unwrap().offset, Vec2::ZERO);
+        assert_eq!(image.asset.as_ref().unwrap().pixels.dimensions(), (4, 3));
+        assert_eq!(image.asset.as_ref().unwrap().offset, Vec2::splat(-1.0));
         assert_eq!(
-            image.asset.as_ref().unwrap().pixels.get_pixel(0, 0).0,
+            image.asset.as_ref().unwrap().pixels.get_pixel(1, 1).0,
             [1, 1, 0, 255]
         );
         assert_eq!(
             image.extra_layers[0].pixels.as_ref().unwrap().dimensions(),
-            (1, 2)
+            (2, 2)
         );
         assert_eq!(image.extra_layers[0].offset, Vec2::new(1.0, 0.0));
         assert_eq!(image.extra_layers[1].size, Vec2::ONE);
-        assert_eq!(image.extra_layers[1].offset, Vec2::ZERO);
-        assert_eq!(image.selection_mask.as_ref().unwrap().dimensions(), (2, 2));
-        assert_eq!(image.selection_mask.as_ref().unwrap().get_pixel(0, 0)[0], 6);
+        assert_eq!(image.extra_layers[1].offset, Vec2::new(2.0, -1.0));
+        assert_eq!(image.selection_mask.as_ref().unwrap().dimensions(), (4, 3));
+        assert_eq!(image.selection_offset, Vec2::splat(-1.0));
+        assert_eq!(image.selection_mask.as_ref().unwrap().get_pixel(1, 1)[0], 6);
         assert!(image.selection_texture_dirty);
         assert_eq!(image.layer_undo.last().unwrap().label, "Ritaglia");
 
@@ -42773,8 +43707,8 @@ mod tests {
         assert_eq!(image.canvas_size, Vec2::new(470.0, 350.0));
         assert_eq!(image.asset.as_ref().unwrap().offset, Vec2::new(30.0, 20.0));
         let mask = image.selection_mask.as_ref().unwrap();
-        assert_eq!(mask.get_pixel(0, 0)[0], 0);
-        assert_eq!(mask.get_pixel(30, 20)[0], 255);
+        assert_eq!(mask.get_pixel(0, 0)[0], 255);
+        assert_eq!(image.selection_offset, Vec2::new(30.0, 20.0));
         assert!(image.undo_layer_edit(&mut visible));
         assert_eq!(image.canvas_size, Vec2::new(400.0, 300.0));
         assert!(image.redo_layer_edit(&mut visible));
@@ -44550,6 +45484,118 @@ mod tests {
     }
 
     #[test]
+    fn saved_selection_can_resume_after_reopening_and_save_as_keeps_original() {
+        let ctx = egui::Context::default();
+        let folder = std::env::temp_dir().join(format!("automazionehc-resume-{}", new_layer_identity()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let original = folder.join("original.aahc");
+        let copy = folder.join("copy.aahc");
+        let mut image = ImageView::blank("Test", 4, 3, &ctx).unwrap();
+        let mut mask = image::GrayImage::new(4, 3);
+        mask.put_pixel(2, 1, image::Luma([173]));
+        image.selection_mask = Some(Arc::new(mask.clone()));
+        image.selection_offset = Vec2::ZERO;
+        image.save_project_to(true, Some(&original)).unwrap();
+        let original_bytes = std::fs::read(&original).unwrap();
+        image.save_project_to(true, Some(&copy)).unwrap();
+        assert_eq!(std::fs::read(&original).unwrap(), original_bytes);
+        assert_eq!(image.save_path_input, copy.display().to_string());
+        let mut reopened = ImageView::default();
+        reopened.load(&copy, &ctx).unwrap();
+        assert_eq!(saved_selection_for_layer(&reopened, 0).unwrap().mask.as_ref(), &mask);
+        let mut target = prepare_active_layer_automation_target(&reopened, false, false).unwrap();
+        attach_saved_selection(&reopened, 0, &mut target).unwrap();
+        let path = target.prepared_mask.clone().unwrap();
+        assert_eq!(image::open(&path).unwrap().to_luma8(), mask);
+        drop(target);
+        assert!(!path.exists());
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn regression_video_crop_and_animated_gif_use_separate_frames() {
+        use image::AnimationDecoder;
+        let ctx = egui::Context::default();
+        let folder = std::env::temp_dir().join(format!("next-crop-gif-{}", new_layer_identity()));
+        std::fs::create_dir_all(&folder).unwrap();
+        for i in 0..3 {
+            image::RgbaImage::from_pixel(12, 8, image::Rgba([90, 90, 90, 255]))
+                .save(folder.join(format!("frame_{:08}.png", i + 1))).unwrap();
+        }
+        let mut video = VideoSequence {
+            source: folder.join("clip.mp4"), folder: folder.clone(), frame_count: 3,
+            fps: 24.0, width: 12, height: 8, selected_frame: 0, selected_frames: vec![0],
+            frame_selection_anchor: 0, playing: false, next_frame_at: None, playback_visibility: None,
+            loaded_frame: None, overlay_layers_ready: false, edited_frames: HashMap::new(),
+            frame_thumbnails: HashMap::new(), project_path: None,
+        };
+        let mut image = ImageView::default();
+        let mut visible = true;
+        load_video_frame(&mut image, &mut video, 0, &mut visible, &ctx).unwrap();
+        load_all_video_frames_as_layers(&mut image, &mut video, &ctx).unwrap();
+        let mut first = prepare_frame_target(&image, &video, 0).unwrap();
+        let rest = (1..3).map(|i| prepare_frame_target(&image, &video, i).unwrap()).collect();
+        first.sequence = Some((rest, None));
+        first.crop_content = true;
+        let positions = [(2, 1), (5, 3), (8, 4)];
+        let colors = [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255]];
+        for i in 0..3 {
+            let mut pixels = image::RgbaImage::new(12, 8);
+            for y in positions[i].1..positions[i].1 + 2 {
+                for x in positions[i].0..positions[i].0 + 2 {
+                    pixels.put_pixel(x, y, image::Rgba(colors[i]));
+                }
+            }
+            pixels.save(folder.join(format!("result{i}.png"))).unwrap();
+        }
+        let mut app = PrototypeApp::empty(default_dock_state(), image, load_checkerboard(&ctx));
+        app.video = Some(video);
+        app.layer_visible = visible;
+        let result = json!({"folder":folder,"outputs":["result0.png","result1.png","result2.png"],"done":[0,1,2]});
+        app.apply_automation_outputs(&first, &result, &ctx).unwrap();
+        assert_eq!(app.image.canvas_size, Vec2::new(8.0, 5.0));
+        let gif = folder.join("animation.gif");
+        assert!(animated_gif_destination(&app.image, true, &gif));
+        app.begin_active_frame_export_to(&ctx, true, Some(gif.clone()));
+        assert_eq!(app.pending_png_frames.take().unwrap()
+            .recv_timeout(Duration::from_secs(30)).unwrap().unwrap(), 3);
+        assert!(is_video_path(&gif));
+        let decoder = image::codecs::gif::GifDecoder::new(std::io::BufReader::new(
+            std::fs::File::open(&gif).unwrap())).unwrap();
+        let frames = decoder.into_frames().collect_frames().unwrap();
+        assert_eq!(frames.len(), 3);
+        for (i, frame) in frames.iter().enumerate() {
+            let (x, y) = (positions[i].0 - 2, positions[i].1 - 1);
+            assert_eq!(frame.buffer().get_pixel(x, y).0, colors[i]);
+            for (j, &(other_x, other_y)) in positions.iter().enumerate() {
+                if i != j { assert_eq!(frame.buffer().get_pixel(other_x - 2, other_y - 1)[3], 0); }
+            }
+        }
+        // A tab containing frame layers may have no video session.
+        app.video = None;
+        let detached = folder.join("detached.gif");
+        assert!(animated_gif_destination(&app.image, false, &detached));
+        app.begin_active_frame_export_to(&ctx, true, Some(detached.clone()));
+        assert_eq!(app.pending_png_frames.take().unwrap()
+            .recv_timeout(Duration::from_secs(30)).unwrap().unwrap(), 3);
+        let decoder = image::codecs::gif::GifDecoder::new(std::io::BufReader::new(
+            std::fs::File::open(&detached).unwrap())).unwrap();
+        let detached_frames = decoder.into_frames().collect_frames().unwrap();
+        assert_eq!(detached_frames.len(), 3);
+        for (a, b) in frames.iter().zip(detached_frames.iter()) {
+            assert_eq!(a.buffer(), b.buffer());
+        }
+        let still = folder.join("still.gif");
+        frames[0].buffer().save_with_format(&still, image::ImageFormat::Gif).unwrap();
+        assert!(!is_video_path(&still));
+        if let Some(path) = std::env::var_os("AAHC_GIF_TEST_OUTPUT") {
+            std::fs::copy(&gif, path).unwrap();
+        }
+        drop(first);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
     fn video_review_switches_three_independent_masks_from_unrelated_layer() {
         let ctx = egui::Context::default();
         let folder = std::env::temp_dir().join(format!("automazionehc-frame-automation-{}", new_layer_identity()));
@@ -45462,6 +46508,175 @@ mod tests {
             image_view.layer_undo.last().unwrap().label,
             "Rifletti livello orizzontale"
         );
+    }
+
+    #[test]
+    fn regression_reflection_keeps_selected_pixels_in_their_frame() {
+        let ctx = egui::Context::default();
+        for transform in [LayerTransform::FlipHorizontal, LayerTransform::FlipVertical] {
+            let mut view = ImageView::blank("Selected flip", 20, 12, &ctx).unwrap();
+            let mut pixels = image::RgbaImage::new(20, 12);
+            pixels.put_pixel(2, 2, image::Rgba([255, 0, 0, 255]));
+            pixels.put_pixel(4, 4, image::Rgba([0, 255, 0, 255]));
+            pixels.put_pixel(17, 9, image::Rgba([0, 0, 255, 255]));
+            view.asset.as_mut().unwrap().pixels = Arc::new(pixels);
+            view.selected_layer = 0;
+            view.selected_layers = vec![0];
+            view.selection_mask = Some(Arc::new(image::GrayImage::from_fn(20, 12, |x, y|
+                image::Luma([if (2..5).contains(&x) && (2..5).contains(&y) { 255 } else { 0 }]))));
+            view.selection_offset = Vec2::ZERO;
+            let frame = view.selected_transform_frame().unwrap();
+            assert!(view.transform_selected_layers(&ctx, true, transform).unwrap());
+            let pixels = &view.asset.as_ref().unwrap().pixels;
+            let red_position = if transform == LayerTransform::FlipHorizontal { (4, 2) } else { (2, 4) };
+            let green_position = if transform == LayerTransform::FlipHorizontal { (2, 4) } else { (4, 2) };
+            assert_eq!(pixels.get_pixel(red_position.0, red_position.1).0, [255, 0, 0, 255]);
+            assert_eq!(pixels.get_pixel(green_position.0, green_position.1).0, [0, 255, 0, 255]);
+            assert_eq!(pixels.get_pixel(17, 9).0, [0, 0, 255, 255]);
+            assert_eq!(view.selected_transform_frame().unwrap().center, frame.center);
+        }
+    }
+
+    #[test]
+    fn regression_reflection_ignores_faint_outliers_for_its_axis() {
+        let ctx = egui::Context::default();
+        let mut view = ImageView::blank("Faint residue", 20, 4, &ctx).unwrap();
+        let mut pixels = image::RgbaImage::new(20, 4);
+        pixels.put_pixel(2, 1, image::Rgba([255, 0, 0, 255]));
+        pixels.put_pixel(4, 1, image::Rgba([0, 255, 0, 255]));
+        pixels.put_pixel(17, 1, image::Rgba([0, 0, 255, 2]));
+        view.asset.as_mut().unwrap().pixels = Arc::new(pixels);
+        view.selected_layer = 0;
+        view.selected_layers = vec![0];
+        let frame = view.selected_transform_frame().unwrap();
+        assert_eq!(frame.center.x, 3.5);
+        assert!(view.transform_selected_layers(&ctx, true, LayerTransform::FlipHorizontal).unwrap());
+        let asset = view.asset.as_ref().unwrap();
+        let local_x = (4.0 - asset.offset.x) as u32;
+        assert_eq!(asset.pixels.get_pixel(local_x, 1).0, [255, 0, 0, 255]);
+        assert_eq!(view.selected_transform_frame().unwrap().center.x, 3.5);
+    }
+
+    #[test]
+    fn regression_reflection_leaves_off_sheet_pixels_untouched() {
+        let ctx = egui::Context::default();
+        let mut view = ImageView::blank("Off-sheet flip", 10, 4, &ctx).unwrap();
+        let mut pixels = image::RgbaImage::new(30, 4);
+        pixels.put_pixel(2, 1, image::Rgba([255, 255, 0, 255])); // document x = -8
+        pixels.put_pixel(12, 1, image::Rgba([255, 0, 0, 255])); // document x = 2
+        pixels.put_pixel(14, 1, image::Rgba([0, 255, 0, 255])); // document x = 4
+        pixels.put_pixel(27, 1, image::Rgba([0, 0, 255, 255])); // document x = 17
+        let asset = view.asset.as_mut().unwrap();
+        asset.pixels = Arc::new(pixels);
+        asset.offset = Vec2::new(-10.0, 0.0);
+        asset.size = Vec2::new(30.0, 4.0);
+        view.selected_layer = 0;
+        view.selected_layers = vec![0];
+        view.flip_ignore_outside_canvas = true;
+        assert!(view.transform_selected_layers(&ctx, true, LayerTransform::FlipHorizontal).unwrap());
+        let pixels = &view.asset.as_ref().unwrap().pixels;
+        assert_eq!(pixels.get_pixel(12, 1).0, [0, 255, 0, 255]);
+        assert_eq!(pixels.get_pixel(14, 1).0, [255, 0, 0, 255]);
+        assert_eq!(pixels.get_pixel(2, 1).0, [255, 255, 0, 255]);
+        assert_eq!(pixels.get_pixel(27, 1).0, [0, 0, 255, 255]);
+    }
+
+    #[test]
+    fn regression_reflection_tolerance_controls_axis_without_deleting_pixels() {
+        let mut pixels = image::RgbaImage::new(12, 2);
+        pixels.put_pixel(2, 0, image::Rgba([10, 20, 30, 255]));
+        pixels.put_pixel(4, 0, image::Rgba([30, 20, 10, 255]));
+        pixels.put_pixel(10, 0, image::Rgba([90, 80, 70, 5]));
+        let canvas = Some(Vec2::new(12.0, 2.0));
+        assert_eq!(flip_alpha_bounds(&pixels, Vec2::ZERO, 0, canvas).unwrap().right(), 11.0);
+        let axis = flip_alpha_bounds(&pixels, Vec2::ZERO, 3, canvas).unwrap();
+        assert_eq!(axis.right(), 5.0);
+        let (flipped, _) = reflect_pixels_in_frame(&pixels, Vec2::ZERO, axis, LayerTransform::FlipHorizontal).unwrap();
+        assert_eq!(flipped.get_pixel(10, 0).0, [90, 80, 70, 5]);
+    }
+
+    #[test]
+    fn regression_reflection_keeps_padded_content_in_its_visible_frame() {
+        let ctx = egui::Context::default();
+        let mut view = ImageView::blank("Padded", 12, 4, &ctx).unwrap();
+        let asset = view.asset.as_mut().unwrap();
+        let mut pixels = image::RgbaImage::new(12, 4);
+        pixels.put_pixel(2, 1, image::Rgba([255, 0, 0, 255]));
+        pixels.put_pixel(4, 1, image::Rgba([0, 255, 0, 255]));
+        asset.pixels = Arc::new(pixels);
+        asset.offset = Vec2::new(3.0, 2.0);
+        view.selected_layer = 0;
+        view.selected_layers = vec![0];
+        let before = view.visible_alpha_bounds(true);
+        assert!(view.transform_selected_layers(&ctx, true, LayerTransform::FlipHorizontal).unwrap());
+        assert_eq!(view.visible_alpha_bounds(true), before);
+        let asset = view.asset.as_ref().unwrap();
+        assert_eq!(asset.pixels.get_pixel(2, 1).0, [0, 255, 0, 255]);
+        assert_eq!(asset.pixels.get_pixel(4, 1).0, [255, 0, 0, 255]);
+        assert!(view.transform_selected_layers(&ctx, true, LayerTransform::FlipHorizontal).unwrap());
+        assert_eq!(view.asset.as_ref().unwrap().offset, Vec2::new(3.0, 2.0));
+        assert_eq!(view.visible_alpha_bounds(true), before);
+    }
+
+    #[test]
+    fn regression_crop_after_lasso_ignores_selection_and_faint_erasure_residue() {
+        let ctx = egui::Context::default();
+        let mut view = ImageView::blank("Crop after erase", 10, 4, &ctx).unwrap();
+        let source = image::RgbaImage::from_pixel(10, 4, image::Rgba([10, 20, 30, 255]));
+        let mask = image::GrayImage::from_fn(10, 4, |x, _|
+            image::Luma([if (3..7).contains(&x) { 0 } else { 250 }]));
+        let erased = erase_selected_pixels(&source, Vec2::ZERO, &mask, (0, 0)).unwrap().unwrap();
+        view.asset.as_mut().unwrap().pixels = Arc::new(erased);
+        view.selection_mask = Some(Arc::new(mask));
+        view.selection_offset = Vec2::ZERO;
+        let expected = Rect::from_min_max(Pos2::new(3.0, 0.0), Pos2::new(7.0, 4.0));
+        assert_eq!(view.crop_to_visible_pixels(true), Some(expected));
+        view.selection_mask = None;
+        assert_eq!(view.crop_to_visible_pixels(true), Some(expected));
+        assert!(view.apply_crop(&ctx, true, expected).unwrap());
+        assert_eq!(view.canvas_size, Vec2::new(4.0, 4.0));
+        // The non-destructive crop retains even the faint pixels outside it.
+        assert_eq!(view.asset.as_ref().unwrap().pixels.get_pixel(0, 0)[3], 5);
+    }
+
+    #[test]
+    fn regression_crop_excludes_hidden_group_and_updates_after_pixel_edits() {
+        let ctx = egui::Context::default();
+        let mut view = ImageView::blank("Crop cache", 8, 4, &ctx).unwrap();
+        let asset = view.asset.as_mut().unwrap();
+        asset.pixels = Arc::new(image::RgbaImage::from_fn(8, 4, |x, y|
+            image::Rgba([0, 0, 0, if x == 2 && y == 1 { 255 } else { 0 }])));
+        let expected = Rect::from_min_max(Pos2::new(2.0, 1.0), Pos2::new(3.0, 2.0));
+        assert_eq!(view.crop_to_visible_pixels(true), Some(expected));
+        let asset = view.asset.as_mut().unwrap();
+        asset.pixels = Arc::new(image::RgbaImage::from_fn(8, 4, |x, y|
+            image::Rgba([0, 0, 0, if x == 5 && y == 2 { 255 } else { 0 }])));
+        assert_eq!(view.crop_to_visible_pixels(true),
+            Some(Rect::from_min_max(Pos2::new(5.0, 2.0), Pos2::new(6.0, 3.0))));
+        view.asset.as_mut().unwrap().metadata["group_visible"] = json!(false);
+        assert_eq!(view.crop_to_visible_pixels(true), None);
+    }
+
+    #[test]
+    fn regression_crop_tolerance_changes_bounds_without_deleting_pixels() {
+        let ctx = egui::Context::default();
+        let mut view = ImageView::blank("Tolerance", 10, 4, &ctx).unwrap();
+        let mut pixels = image::RgbaImage::new(10, 4);
+        pixels.put_pixel(0, 1, image::Rgba([1, 2, 3, 5]));
+        pixels.put_pixel(3, 1, image::Rgba([1, 2, 3, 128]));
+        pixels.put_pixel(6, 2, image::Rgba([1, 2, 3, 255]));
+        view.asset.as_mut().unwrap().pixels = Arc::new(pixels);
+        for (tolerance, left, top, right, bottom) in [
+            (0, 0.0, 1.0, 7.0, 3.0),
+            (3, 3.0, 1.0, 7.0, 3.0),
+            (51, 6.0, 2.0, 7.0, 3.0),
+            (100, 6.0, 2.0, 7.0, 3.0),
+        ] {
+            view.crop_transparency_tolerance = tolerance;
+            assert_eq!(view.crop_to_visible_pixels(true),
+                Some(Rect::from_min_max(Pos2::new(left, top), Pos2::new(right, bottom))));
+        }
+        assert_eq!(view.asset.as_ref().unwrap().pixels.get_pixel(0, 1)[3], 5);
     }
 
     #[test]
@@ -50982,6 +52197,9 @@ mod tests {
                 utility_rail_order: &mut utility_rail_order,
                 utility_rail_icon_hit_regions: &mut utility_rail_icon_hit_regions,
                 python_bridge: None,
+                worker_ready_deadline: &mut None,
+                pending_batch_worker_request: &mut None,
+                pending_video_gif_export: &mut None,
                 bridge_running: None,
                 bridge_progress: None,
                 bridge_message: None,
@@ -56436,10 +57654,62 @@ fn blend_settings_ui(ui:&mut egui::Ui,meta:&mut Value,value:&mut f32,effects:&mu
 }
 
 #[derive(Clone)]
+struct StyleTarget {
+    index:usize, id:String, initial:Value, opacity:f32,
+}
+
+// Apply only the fields changed in the editor to the other selected layers.
+// Unrelated styles and blending settings on those layers remain intact.
+fn style_values_for_target(initial:&Value, edited:&Value, target:&Value)->Value {
+    let mut result=target.clone();
+    if !result.is_object() {result=json!({});}
+    for key in ["blend_mode","clipped_to_below"] {
+        if initial.get(key)!=edited.get(key) {
+            if let Some(value)=edited.get(key) {result[key]=value.clone();}
+            else if let Some(object)=result.as_object_mut() {object.remove(key);}
+        }
+    }
+    let old=initial.get("effects").and_then(Value::as_object);
+    let new=edited.get("effects").and_then(Value::as_object);
+    let mut effects=result.get("effects").and_then(Value::as_object).cloned().unwrap_or_default();
+    let mut keys=std::collections::BTreeSet::new();
+    if let Some(old)=old {keys.extend(old.keys().cloned());}
+    if let Some(new)=new {keys.extend(new.keys().cloned());}
+    for key in keys {
+        let before=old.and_then(|m|m.get(&key));
+        let after=new.and_then(|m|m.get(&key));
+        if before!=after {
+            if let Some(value)=after {effects.insert(key,value.clone());}
+            else {effects.remove(&key);}
+        }
+    }
+    if !effects.is_empty() || result.get("effects").is_some() {
+        result["effects"]=Value::Object(effects);
+    }
+    result
+}
+
+#[derive(Clone)]
 struct StyleDraft {
     id:String, index:usize, initial:Value, initial_opacity:f32,
+    targets:Vec<StyleTarget>,
     meta:Value, opacity:f32, selected:Option<&'static str>, preview:bool,
     presets:Vec<(String,Value,f32)>, name:String, failed:bool,
+}
+
+fn apply_style_draft(image:&mut ImageView,draft:&StyleDraft,edited:bool) {
+    for target in &draft.targets {
+        if image.layer_identity(target.index)!=Some(target.id.as_str()) {continue;}
+        if !edited {
+            set_style_values(image,target.index,&target.initial,target.opacity);
+        } else if target.index==draft.index {
+            set_style_values(image,target.index,&draft.meta,draft.opacity);
+        } else {
+            let meta=style_values_for_target(&draft.initial,&draft.meta,&target.initial);
+            let opacity=if draft.opacity!=draft.initial_opacity {draft.opacity} else {target.opacity};
+            set_style_values(image,target.index,&meta,opacity);
+        }
+    }
 }
 
 impl PrototypeApp {
@@ -56452,9 +57722,17 @@ impl PrototypeApp {
             let index=edit.layer_index;
             let Some(meta)=self.image.layer_metadata(index).cloned() else {return;};
             let opacity=style_opacity(&self.image,index);
+            let mut indices=self.image.selected_layers.clone();
+            indices.push(index);
+            indices.sort_unstable();
+            indices.dedup();
+            let targets=indices.into_iter().filter_map(|i|Some(StyleTarget{
+                index:i,id:self.image.layer_identity(i)?.to_owned(),
+                initial:self.image.layer_metadata(i)?.clone(),opacity:style_opacity(&self.image,i),
+            })).collect();
             let presets=canvas_view_path().and_then(|p|std::fs::read(p.with_file_name("style-presets.json")).ok())
                 .and_then(|bytes|serde_json::from_slice(&bytes).ok()).unwrap_or_default();
-            stored=Some(StyleDraft{id:edit.layer_identity.clone(),index,initial:meta.clone(),initial_opacity:opacity,
+            stored=Some(StyleDraft{id:edit.layer_identity.clone(),index,initial:meta.clone(),initial_opacity:opacity,targets,
                 meta,opacity,selected:ctx.data_mut(|d|d.remove_temp::<Option<&'static str>>(Id::new("next.style.effect")).flatten()),preview:true,presets,name:String::new(),failed:false});
         }
         let Some(mut draft)=stored else{return;};
@@ -56601,8 +57879,11 @@ impl PrototypeApp {
                         ui.spacing_mut().text_edit_width=actions-10.;
                         ok=ui.add_sized([actions,if usable<700. {25.}else{32.}],egui::Button::new(tr("Chiudi"))).clicked();
                         cancel=ui.add_sized([actions,if usable<700. {25.}else{32.}],egui::Button::new(tr("Annulla"))).clicked();
-                        rasterize=ui.add_enabled(layer_style_engine::has_active_layer_styles(&effects)
-                            && self.image.current_layer_pixels(index).is_some() && self.image.ensure_pixel_move_unlocked(index).is_ok(),
+                        rasterize=ui.add_enabled(draft.targets.iter().any(|target|
+                            self.image.can_rasterize_effects(target.index) ||
+                            (layer_style_engine::has_active_layer_styles(&effects)
+                            && self.image.current_layer_pixels(target.index).is_some()
+                            && self.image.ensure_pixel_move_unlocked(target.index).is_ok())),
                             egui::Button::new(tr("Appiattisci effetti"))).clicked();
                         ok |= rasterize;
                         changed |= ui.checkbox(&mut draft.preview,tr("Anteprima")).changed();
@@ -56639,14 +57920,15 @@ impl PrototypeApp {
         }
         if changed || ok {
             if changed {draft.meta["effects"]=effects;}
-            if draft.preview || ok {set_style_values(&mut self.image,index,&draft.meta,draft.opacity);}
-            else {set_style_values(&mut self.image,index,&draft.initial,draft.initial_opacity);}
+            apply_style_draft(&mut self.image,&draft,draft.preview || ok);
             ctx.request_repaint();
         }
         if ok {
             self.image.apply_layer_style_edit(&mut self.layer_visible);
             if rasterize {
-                if let Err(e)=self.image.rasterize_effects(ctx,self.layer_visible,index) {self.status=e;}
+                let targets=draft.targets.iter().filter(|target|self.image.layer_identity(target.index)==Some(target.id.as_str()))
+                    .map(|target|target.index).collect::<Vec<_>>();
+                if let Err(e)=self.image.rasterize_effects_for_layers(ctx,self.layer_visible,&targets) {self.status=e;}
             }
         }
         else {ctx.data_mut(|d|d.insert_temp(id,Some(draft)));}
