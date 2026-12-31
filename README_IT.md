@@ -10,6 +10,10 @@ Accanto allo scontorno, include strumenti per lavorare sulle immagini come lacci
 
 Le modifiche di questa versione sono elencate in [CHANGELOG.md](CHANGELOG.md). La versione inglese è in [CHANGELOG_EN.md](CHANGELOG_EN.md).
 
+## AutomAzioneHC Next — anteprima sperimentale
+
+L'edizione separata Rust/Python si trova in [AutomAzioneHC-Next](AutomAzioneHC-Next/README.md). Scarica il [programma di installazione Next 0.1.0-next.2](https://github.com/xandreaxbelliax-commits/AutomAzioneHC/releases/tag/v0.1.0-next.2) dalla prerelease. Si installa accanto alla versione stabile. La release include il checksum SHA-256.
+
 ## Installazione
 
 Scarica l’installer Windows x64 dalla pagina [**Releases**](https://github.com/xandreaxbelliax-commits/AutomAzioneHC/releases). L’installazione consente di scegliere la cartella, creare un collegamento sul Desktop e avviare subito il programma.

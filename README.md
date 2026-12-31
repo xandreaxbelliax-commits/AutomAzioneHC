@@ -10,6 +10,10 @@ It also includes image editing tools such as the polygonal lasso, magic wand, br
 
 See [CHANGELOG_EN.md](CHANGELOG_EN.md) for changes in this version. The Italian changelog is available in [CHANGELOG.md](CHANGELOG.md).
 
+## AutomAzioneHC Next — experimental preview
+
+The separate Rust/Python edition is in [AutomAzioneHC-Next](AutomAzioneHC-Next/README.md). Download the [Next 0.1.0-next.2 installer](https://github.com/xandreaxbelliax-commits/AutomAzioneHC/releases/tag/v0.1.0-next.2) from its prerelease. It installs alongside the stable edition. The release includes the installer and SHA-256 checksum.
+
 ## Installation
 
 Download the Windows x64 installer from the [**Releases** page](https://github.com/xandreaxbelliax-commits/AutomAzioneHC/releases). Setup lets you choose the destination folder, create a Desktop shortcut and launch the app when installation finishes.

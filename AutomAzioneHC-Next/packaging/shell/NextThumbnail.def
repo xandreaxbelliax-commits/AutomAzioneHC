@@ -1,0 +1,4 @@
+LIBRARY NextThumbnail
+EXPORTS
+    DllGetClassObject=NextGetClassObject
+    DllCanUnloadNow=NextCanUnloadNow

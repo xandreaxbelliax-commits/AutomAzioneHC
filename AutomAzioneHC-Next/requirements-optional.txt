@@ -1,0 +1,7 @@
+# Optional engines for additional AI and content-aware operations.
+wgpu==0.33.0
+PyPatchMatch==2.1.1
+spandrel==0.4.2
+torch>=2.6
+torchvision>=0.21
+pymatting
